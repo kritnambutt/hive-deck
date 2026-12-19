@@ -1,15 +1,20 @@
 # Learning from mistakes
 
-The office keeps the mistakes a floor's runs make, so later runs don't repeat them, and can rewrite a skill from them. Open it in the harness's **Settings › Learning**.
+The office keeps the mistakes a floor's sessions and runs make, by itself, so later ones don't repeat them, and can rewrite a skill from them. Open it in the harness's **Settings › Learning**.
 
 ## What's kept
 
+- **A chat that went wrong, by itself.** When your next message to a session reads as a correction (in Thai or English: "ไม่ใช่", "ไม่ตรง", "error", "ยังไม่ได้", "that's wrong", "I said…", "it still crashes"), the office looks at the exchange before it: what the session was asked, what it said back and which of its steps failed. A small model (`claude -p --model haiku`, no tools, no project files) decides whether your message shows a real mistake (an error, the wrong look or direction, something you had already said) or just a new request, and when it's a mistake writes the lesson in your language. It's kept at once, without asking, as **Learned from a chat**, and a note says what was learned. A lesson the floor already has isn't kept twice. Messages that read as a new request never reach the model.
 - **A checker's `FAIL`.** Each time a verifier in a [workflow](workflows.md) says `FAIL`, the office keeps its report, the goal and the workflow. When the run ends still failing, the case is marked **Run ended failing**.
 - **A note.** An admin can write a mistake down in a line (**Write it down**).
 
 Each case gets a one-line lesson at once: the first line of the report that says something. A small model (`claude -p --model haiku`, no tools, no project files) then writes a better one in the background, and it replaces the first if it comes back.
 
 Cases are kept per floor, in `<floor data>/learn/cases.json`, the newest 200. **Set aside** stops one from being used without deleting it.
+
+## Lessons in every session
+
+Every new session on the floor, whatever its agent (Claude Code, Codex, Antigravity and the rest), gets the floor's 8 newest lessons after the office's rules, under "Mistakes made on this project before". **Set aside** takes one out of them.
 
 ## Lessons in briefs
 

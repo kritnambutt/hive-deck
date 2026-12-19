@@ -1,6 +1,6 @@
 // Settings › Learning: what the office has learned on this floor (docs/learning.md). It keeps the mistakes
-// its runs made, and their lessons go into the briefs of later runs; admins write a mistake down, set one
-// aside, and have a skill rewritten from them, either live at once on trial (Keep or Undo) or only once a
+// its runs and chats made, by itself, and their lessons go into every new session; admins write a mistake
+// down, set one aside, and have a skill rewritten from them, either live at once on trial (Keep or Undo) or only once a
 // judge finds the rewrite beats what's live on those mistakes.
 
 import type { Net } from '../net';
@@ -21,7 +21,7 @@ export function routeLearnMessage(msg: ServerMsg) {
   repaint?.();
 }
 
-const KIND: Record<string, string> = { 'verify-fail': 'Checker said FAIL', 'run-failed': 'Run ended failing', note: 'Written down' };
+const KIND: Record<string, string> = { 'verify-fail': 'Checker said FAIL', 'run-failed': 'Run ended failing', chat: 'Learned from a chat', note: 'Written down' };
 
 /** One line on how a rewrite did against what was live. */
 export function evalLine(v: SkillVersion): string {
@@ -89,13 +89,13 @@ export function learningPane(net: Net, paint: () => void): HTMLElement[] {
           k.goal ? h('span', {}, `Goal: ${k.goal.slice(0, 160)}`) : null,
           store.me.admin ? h('div.hx-set-actions', {}, h('button.btn', { type: 'button', onclick: () => net.send({ t: 'learn.dismiss', floor, id: k.id }) }, 'Set aside')) : null,
         )))
-    : h('p.hx-set-note', {}, 'Nothing yet. When a checker says FAIL, the office keeps it here.');
+    : h('p.hx-set-note', {}, 'Nothing yet. When your reply in a chat shows something went wrong (an error, not what you wanted), or a checker says FAIL, the office keeps the lesson here by itself.');
   const busy = !!s.busy;
   const skills = (scope: WorkflowScope, list: LearnSkill[]) =>
     list.length ? h('ul.hx-set-skills.hx-learn-skills', {}, ...list.map((k) => skillBlock(net, floor, scope, k, busy, open.length > 0))) : h('p.hx-set-note', {}, 'None.');
   const out: (HTMLElement | null)[] = [
     h('h3', {}, 'Learning'),
-    h('p.hx-set-note', {}, 'The mistakes runs made here, and the lesson from each. Lessons go into the briefs of later runs of the same workflow. A skill can be rewritten from them as a whole, not added to: try it now and keep or undo it, or have it judged on these mistakes first and made live only if it’s better.'),
+    h('p.hx-set-note', {}, 'The office learns by itself: when you tell a session it got something wrong, it writes the lesson down here, and every new session on this project reads the newest ones before it starts. Set aside a lesson you don’t want. A skill can also be rewritten from them as a whole: try it now and keep or undo it, or have it judged on these mistakes first and made live only if it’s better.'),
     s.busy ? h('p.hx-set-note.hx-learn-busy', {}, `${s.busy}…`) : null,
     h('p.hx-set-problems', { hidden: !error }, error),
     h('h3', {}, `Mistakes kept (${open.length})`),

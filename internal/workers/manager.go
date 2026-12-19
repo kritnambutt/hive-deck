@@ -114,6 +114,9 @@ type Options struct {
 	// RunAs is everyone's own sign-ins, for workers hired by an account: nil runs every worker on
 	// the office's own.
 	RunAs RunAs
+	// Observe is told of each event the log keeps, as it's kept: nil for no one. The workers' lock
+	// is held, so it must not call back into them, and hands anything slow to a goroutine.
+	Observe func(events.Event)
 }
 
 // RunAs is everyone's own Claude and GitHub sign-ins (internal/signins).

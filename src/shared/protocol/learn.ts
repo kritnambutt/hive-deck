@@ -2,17 +2,18 @@ import type { WorkflowScope } from './workflows.js';
 
 /**
  * A mistake the office keeps so it isn't made again: a checker's FAIL, a run that ended still
- * failing, or a note someone wrote down. Its lesson goes into the briefs of later runs of the same
- * workflow, and the cases are what a skill is rewritten from and judged against.
+ * failing, a chat whose next message showed something went wrong (kept by itself), or a note
+ * someone wrote down. Its lesson goes into every new session on the project and the briefs of later
+ * runs of the same workflow, and the cases are what a skill is rewritten from and judged against.
  */
 export interface LearnCase {
   id: string;
   at: number;
-  kind: 'verify-fail' | 'run-failed' | 'note';
+  kind: 'verify-fail' | 'run-failed' | 'chat' | 'note';
   goal: string;
   /** The workflow the run came from, when it did. */
   workflow?: string;
-  /** Who it was: the checker that failed it, or who wrote the note. */
+  /** Who it was: the checker that failed it, the session whose chat it came from, or who wrote the note. */
   by: string;
   /** What was said, cut short. */
   report: string;

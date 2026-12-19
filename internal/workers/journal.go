@@ -22,6 +22,9 @@ func (m *Manager) record(w *worker, e events.Event) {
 		e.Provider = string(p)
 	}
 	m.journal.Append(e)
+	if m.o.Observe != nil {
+		m.o.Observe(e)
+	}
 }
 
 // recordSpend logs what w spent between before and after, its usage then and now; m.mu is held.

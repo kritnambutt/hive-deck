@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kritnambutt/hive-deck/internal/custom"
+	"github.com/kritnambutt/hive-deck/internal/protocol"
 	"github.com/kritnambutt/hive-deck/internal/smallmodel"
 )
 
@@ -59,5 +61,26 @@ func TestLearningKeepsNotesAndRewritesASkillWhenItsBetter(t *testing.T) {
 			}
 			return
 		}
+	}
+}
+
+func TestEveryNewSessionGetsTheFloorsLessons(t *testing.T) {
+	o, srv := building(t)
+	ada := enter(t, srv, "name=ada&floor=alpha")
+	ada.next("welcome")
+	o.mu.Lock()
+	f := o.floors[0]
+	o.mu.Unlock()
+	if _, err := casesOf(f).Add(protocol.LearnCase{Kind: "chat", By: "Byte", Report: "Person replied: ไม่ใช่โทนมืด", Lesson: "ใช้โทนสว่างกับโปรเจกต์นี้"}); err != nil {
+		t.Fatal(err)
+	}
+	set := o.withLessons(f, custom.Set{Rules: "Be brief."})
+	if !strings.HasPrefix(set.Rules, "Be brief.\n\n") || !strings.Contains(set.Rules, "- ใช้โทนสว่างกับโปรเจกต์นี้") {
+		t.Fatalf("rules: %q", set.Rules)
+	}
+	ada.send(`{"t":"learn.get","floor":"alpha"}`)
+	cases := ada.next("learn.state")["state"].(map[string]any)["cases"].([]any)
+	if len(cases) != 1 || cases[0].(map[string]any)["kind"] != "chat" {
+		t.Fatalf("cases: %v", cases)
 	}
 }
