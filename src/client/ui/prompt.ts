@@ -140,6 +140,8 @@ export interface SendHomeOptions {
   /** Asks the office what the worktree holds; the answer comes back through routeWorktreeMessage. */
   ask(): void;
   onConfirm(cleanup: WorktreeCleanup): void;
+  /** Said as deleting a session (the harness's session menu), not sending a worker home. */
+  deleting?: boolean;
 }
 
 /** Whoever is waiting to hear what a worker's worktree holds, by worker id. */
@@ -168,6 +170,11 @@ const CLEANUP_LABEL: Record<WorktreeCleanup, string> = {
   worktree: 'Send home & delete worktree',
   keep: 'Send home',
 };
+const DELETE_LABEL: Record<WorktreeCleanup, string> = {
+  all: 'Delete & remove both',
+  worktree: 'Delete & remove worktree',
+  keep: 'Delete',
+};
 
 /**
  * Sending home a worker that has its own worktree: pick what becomes of the worktree and its branch.
@@ -189,11 +196,12 @@ export function sendHomeDialog(opts: SendHomeOptions) {
       ];
   const radios = new Map<WorktreeCleanup, HTMLInputElement>();
   let touched = false;
-  const yes = h('button.btn.danger', { type: 'submit' }, CLEANUP_LABEL.keep);
+  const label = opts.deleting ? DELETE_LABEL : CLEANUP_LABEL;
+  const yes = h('button.btn.danger', { type: 'submit' }, label.keep);
   const chosen = (): WorktreeCleanup => [...radios].find(([, r]) => r.checked)?.[0] ?? 'keep';
   const pick = (c: WorktreeCleanup) => {
     radios.get(c)!.checked = true;
-    yes.textContent = CLEANUP_LABEL[c];
+    yes.textContent = label[c];
   };
   const list = h(
     'div.choices',
@@ -205,7 +213,7 @@ export function sendHomeDialog(opts: SendHomeOptions) {
         value,
         onchange: () => {
           touched = true;
-          yes.textContent = CLEANUP_LABEL[chosen()];
+          yes.textContent = label[chosen()];
         },
       }) as HTMLInputElement;
       radios.set(value, r);
@@ -214,14 +222,16 @@ export function sendHomeDialog(opts: SendHomeOptions) {
   );
   const status = h('p.wt-status', {}, `Checking what ${branch} holds…`);
   const no = h('button.btn', { type: 'button' }, 'Never mind');
+  const title = opts.deleting ? `Delete “${opts.name}”?` : `Send ${opts.name} home?`;
+  const lead = opts.deleting ? 'This stops the session and removes it from the list for good. It worked' : `This stops the session at ${opts.where} for everyone and frees the desk. ${opts.name} worked`;
   const form = h(
     'form.modal',
-    { role: 'dialog', 'aria-label': `Send ${opts.name} home?` },
-    h('header', {}, h('h2', {}, `Send ${opts.name} home?`)),
+    { role: 'dialog', 'aria-label': title },
+    h('header', {}, h('h2', {}, title)),
     h(
       'div.body',
       {},
-      h('p', { style: 'margin:0 0 12px;font-weight:700' }, `This stops the session at ${opts.where} for everyone and frees the desk. ${opts.name} worked ${across ? `in worktrees of ${across.join(', ')}, each` : 'in its own worktree'} on 🌿 ${branch}:`),
+      h('p', { style: 'margin:0 0 12px;font-weight:700' }, `${lead} ${across ? `in worktrees of ${across.join(', ')}, each` : 'in its own worktree'} on 🌿 ${branch}:`),
       list,
       status,
     ),

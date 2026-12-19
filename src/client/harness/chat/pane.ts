@@ -13,7 +13,7 @@ import { h, openModal, STATUS_LABEL, toast, type Modal } from '../../ui/dom';
 import { dictateParts } from '../../ui/dictate';
 import { usageLabel, usageTitle } from '../../ui/usage';
 import { engineLabel, providerUsageState, resolvedProvider } from '../../ui/provider';
-import { isAsleep } from '../../../shared/status';
+import { isAsleep, sessionName } from '../../../shared/status';
 import { attachments, type Attachments } from '../attachments';
 import { agentMenus } from '../model-picker';
 import { chatRows, countsLine, currentTurn, elapsed, lastTurn, latestTodos, officeBrowserTool, openQuestion, pageOf, stepCounts, webResult, type ChatPage } from './shape';
@@ -220,7 +220,7 @@ export function openChat(net: Net, workerId: string, opts: ChatPaneOptions) {
   const drawWorker = () => {
     const w = worker();
     if (!w) return;
-    title.textContent = w.task?.name ?? w.title ?? w.name;
+    title.textContent = sessionName(w) ?? w.name;
     sub.textContent = [w.kind === 'agent' ? engineLabel(w, store.project) : 'Shell', w.name, w.worktree?.branch].filter(Boolean).join(' · ');
     pill.className = `pill ${w.status}`;
     pill.textContent = STATUS_LABEL[w.status] ?? w.status;

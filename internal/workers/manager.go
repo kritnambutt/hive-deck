@@ -695,6 +695,8 @@ func (m *Manager) Resume(id, prompt string) string {
 }
 
 func (m *Manager) resume(w *worker, prompt string) {
+	// Woken, it's back on the list.
+	w.info.Archived = nil
 	clockWork(&w.info, "starting")
 	w.info.Status = "starting"
 	w.info.ExitCode = nil

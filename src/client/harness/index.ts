@@ -116,7 +116,14 @@ new MutationObserver(() => {
 plainLabels(dock, $('modal-root'));
 
 function render() {
-  renderSessions({ net, selected: () => selected, open, run: () => runCard(net, open) });
+  renderSessions({
+    net,
+    selected: () => selected,
+    open,
+    run: () => runCard(net, open),
+    // Put away while it's open: back to the composer.
+    archived: (id) => selected === id && closePane(),
+  });
   renderTitle();
 }
 

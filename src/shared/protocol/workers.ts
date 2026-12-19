@@ -99,6 +99,10 @@ export interface WorkerInfo {
   /** True while the branch is being pushed and its pull request opened. */
   prOpening?: boolean;
   title?: string;
+  /** The name someone gave the session ('worker.rename'), shown in place of its task's name. */
+  label?: string;
+  /** Put away from the session list ('worker.archive'): its program is stopped and its session kept, so opening it wakes it. */
+  archived?: boolean;
   sessionId?: string;
   exitCode?: number;
   cols: number;
@@ -211,6 +215,10 @@ export type WorkerClientMsg =
   | { t: 'worker.spawn'; deskId: string; prompt?: string; worktree?: boolean; kind?: WorkerKind; provider?: AgentProvider; model?: string; effort?: AgentEffort; issue?: number; repos?: string[]; via?: 'herald' }
   | { t: 'worker.resume'; workerId: string }
   | { t: 'worker.kill'; workerId: string; cleanup?: WorktreeCleanup }
+  /** Names the session; an empty label gives it back its task's name. */
+  | { t: 'worker.rename'; workerId: string; label: string }
+  /** Archives the session (stops it, keeps its session to wake later and takes it off the list), or brings it back. */
+  | { t: 'worker.archive'; workerId: string; archived: boolean }
   /** Asks what the worker's worktree holds; answered with a `worker.worktree` message. */
   | { t: 'worker.worktree'; workerId: string }
   /** Puts a lost worker's worktree back and starts it again (see WorkerInfo.lost); `all`: every lost worker on the floor. */

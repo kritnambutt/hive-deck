@@ -5,6 +5,7 @@
 
 import { store } from '../state';
 import { h } from '../ui/dom';
+import { sessionName } from '../../shared/status';
 import { describe, short, type ReplayEvent } from '../replay/timeline';
 
 /** The most lines kept on screen; older ones drop off the top. */
@@ -117,7 +118,7 @@ export function logsView(): LogsView {
 
   function renderHead() {
     const w = worker ? store.workers.get(worker) : undefined;
-    title.textContent = w ? (w.task?.name ?? w.title ?? w.name) : '';
+    title.textContent = w ? (sessionName(w) ?? w.name) : '';
     const u = w?.usage;
     const bits = [w?.name, w?.provider, u?.model, u ? `${short(u.input + u.output + u.cacheRead + u.cacheWrite)} tokens` : '', u?.cost ? `$${u.cost.toFixed(2)}` : ''];
     const working = (w?.subagents ?? []).filter((s) => s.status === 'working').length;
