@@ -69,7 +69,7 @@ export function soloPrompt(goal: string, w: Workflow, provider: AgentProvider): 
     const what = st.roles.map((r) => (st.roles.length > 1 ? `${r.role}: ${r.focus}` : r.focus)).join(' ');
     const extra: string[] = [];
     if (st.roles.some((r) => r.ask)) extra.push(`Before going on, ${ask} Keep asking until it's clear.`);
-    if (st.roles.some((r) => r.approve)) extra.push(`When it's done, ${approve}. If they want changes, make them and ask again.`);
+    if (st.roles.some((r) => r.approve)) extra.push(`When it's done, show it as a page the person can read (publish it with \`office-artifact\`, as the artifacts skill says, and give its link), then ${approve}. If they want changes, make them, update the same page and ask again.`);
     if (st.roles.some((r) => r.kind === 'verify')) {
       const back = st.roles.find((r) => r.back)?.back ?? [...stages.slice(0, i)].reverse().find((p) => p.roles.some((r) => r.kind !== 'verify'))?.name;
       extra.push(`Check it honestly${back ? `; if it fails, go back to "${back}" and fix it` : ''}.`);

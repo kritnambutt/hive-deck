@@ -112,7 +112,7 @@ test('one session follows the workflow its task points to, told as stages', asyn
   assert.ok(p.startsWith('ทำหน้าเว็บ\n\n— Hive Deck workflow: Web app —\n'));
   assert.match(p, /TodoWrite/);
   assert.match(p, /1\. Grill me: Interview them\. Before going on, use the AskUserQuestion tool/);
-  assert.match(p, /2\. Spec: .*approve it/);
+  assert.match(p, /2\. Spec: .*show it as a page .*office-artifact.* then ask the person to approve it/);
   assert.match(p, /4\. Code review: Security: Check security\. Practice: Check practice\. Check it honestly; if it fails, go back to "Build"/);
   assert.doesNotMatch(soloPrompt('x', web, 'codex'), /AskUserQuestion/);
 });

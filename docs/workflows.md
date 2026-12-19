@@ -50,7 +50,7 @@ and the whole run as a flowchart.
 to the one agent after your message (`src/client/harness/solo-flow.ts`): work through them in order,
 keep them as its to-do list (the chat's plan bar shows them, ✓ done and ● the one it's on), ask you where
 a stage asks (Claude Code's question menu, which the chat shows as a card with the suggested answer and
-**Other**), wait for your OK where a stage needs one, and go back to the stage before a check that fails.
+**Other**), wait for your OK where a stage needs one (showing what it made as an artifact page first), and go back to the stage before a check that fails.
 
 ## Making your own: the workflow editor
 
@@ -127,7 +127,11 @@ fails, the run ends marked as failed, and the project dialog says so beside the 
 `monitor`. Open **Settings › Workflows** in the harness to read them. Three run in stages:
 
 - `web-app`: Grill me (asks you) → Spec (you approve) → Plan → Check the plan → Build → Check the build →
-  Code review (performance, security and practice side by side) → Enhance.
+  Code review (performance, security and practice side by side) → Enhance. Grill me also asks what the
+  pages will show (the product and its name, the brand, prices, specs, features, tone and colours), each
+  question with a suggestion and **You decide**; the Spec writes all of it down as a content sheet and shows
+  the spec as an artifact page before you approve it, so the build uses those words and numbers rather than
+  making them up.
 - `animation`: Story (with you) → Storyboard (you approve) → Design (characters, props and environments
   side by side) → Previz (you approve) → Previz review → Final (animation and sound side by side) → Edit →
   Final check.
