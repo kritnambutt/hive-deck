@@ -43,6 +43,11 @@ export interface Panels {
   show(tab: RightTab): void;
   /** The session open in the pane changed. */
   session(id: string | null): void;
+  /**
+   * Opens the Browser tab to watch a worker use the office's browser (`follow`, its id), or on a
+   * page to look at (`open`, an address, in a new tab of yours). Not for someone who isn't the owner.
+   */
+  browse(what: { follow?: string; open?: string }): void;
 }
 
 export function installPanels(opts: { selected: () => string | null; openArtifact: (id?: string) => void }): Panels {
@@ -184,6 +189,12 @@ export function installPanels(opts: { selected: () => string | null; openArtifac
     },
     session(id) {
       if (state.right && state.tab === 'logs') logs.show(id);
+    },
+    browse(what) {
+      if (store.me.account) return;
+      setRight(true, 'browser');
+      if (what.follow) browser?.follow(what.follow);
+      if (what.open) browser?.open(what.open);
     },
   };
 }

@@ -84,7 +84,7 @@ function open(id: string) {
   }
   selected = id;
   closeTerminal();
-  openChat(net, id, { dock, onChanges: () => openChanges(net, id, () => open(id)), onTerminal: () => terminal(id) });
+  openChat(net, id, { dock, onChanges: () => openChanges(net, id, () => open(id)), onTerminal: () => terminal(id), onBrowse: (what) => panels.browse(what) });
   showing();
 }
 

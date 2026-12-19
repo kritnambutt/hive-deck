@@ -2,7 +2,7 @@
 // into one line, their states, and the turn in progress.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chatRows, countsLine, currentTurn, elapsed, stepCounts, stepState, stepsSummary, toolName, toolVerb, type ChatMessage } from '../src/client/harness/chat/shape.js';
+import { chatRows, countsLine, currentTurn, elapsed, officeBrowserTool, stepCounts, stepState, stepsSummary, toolName, toolVerb, webResult, type ChatMessage } from '../src/client/harness/chat/shape.js';
 
 const step = (tool: string, state?: ChatMessage['state']): ChatMessage => ({ role: 'step', tool, text: tool, state });
 
@@ -44,4 +44,17 @@ test('the turn in progress is every step since the last thing you said', () => {
 
 test('how long a turn has run, as a clock says it', () => {
   assert.deepEqual([0, 12_400, 185_000, 3_725_000].map(elapsed), ['0s', '12s', '3m 05s', '1h 02m']);
+});
+
+test('a finished turn that changed a web page opens it: its own tab, its server, or the file', () => {
+  const edit = (path: string): ChatMessage => ({ role: 'step', tool: 'Write', text: path });
+  const site = [edit('/w/site/index.html'), edit('/w/site/style.css')];
+  assert.equal(webResult([step('Bash'), edit('/w/notes.md')], []), null);
+  assert.deepEqual(webResult([...site, step('mcp__office-web__browser_open')], [{ host: '127.0.0.1', port: 5173, since: 1 }]), { follow: true });
+  assert.deepEqual(webResult(site, [{ host: '127.0.0.1', port: 3000, since: 1 }, { host: '0.0.0.0', port: 5173, since: 2 }]), { open: 'http://localhost:5173/' });
+  assert.deepEqual(webResult(site, []), { open: 'file:///w/site/index.html' });
+  assert.deepEqual(webResult([edit('site/my page.html')], [], '/w/proj/'), { open: 'file:///w/proj/site/my%20page.html' });
+  assert.equal(webResult([edit('src/app.tsx')], []), null);
+  assert.equal(officeBrowserTool('mcp__office-web__browser_click'), true);
+  assert.equal(officeBrowserTool('mcp__claude-in-chrome__navigate'), false);
 });

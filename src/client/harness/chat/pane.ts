@@ -15,7 +15,7 @@ import { usageLabel, usageTitle } from '../../ui/usage';
 import { engineLabel, providerUsageState, resolvedProvider } from '../../ui/provider';
 import { isAsleep } from '../../../shared/status';
 import { attachments, type Attachments } from '../attachments';
-import { countsLine, currentTurn, elapsed, stepCounts, type ChatPage } from './shape';
+import { countsLine, currentTurn, elapsed, officeBrowserTool, stepCounts, webResult, type ChatPage } from './shape';
 import { drawChat, liveLine } from './view';
 
 /** How often the chat asks the office again while the session works, and while it doesn't. */
@@ -29,6 +29,8 @@ export interface ChatPaneOptions {
   onChanges(): void;
   /** Swaps the chat for the session's terminal. */
   onTerminal(): void;
+  /** Shows the office's browser beside the chat: on the session's own tab, or on a page it made. */
+  onBrowse(what: { follow?: string; open?: string }): void;
 }
 
 let current: { workerId: string; modal: Modal } | null = null;
@@ -70,8 +72,9 @@ export function openChat(net: Net, workerId: string, opts: ChatPaneOptions) {
   const cost = h('span.hc-cost');
   const changesBtn = h('button.btn', { type: 'button', title: 'What this session changed: files, diff, commit, open a PR' }, 'Changes');
   const termBtn = h('button.btn', { type: 'button', title: 'Its terminal, for a menu the chat can’t answer' }, 'Terminal');
+  const pageBtn = h('button.btn', { type: 'button', title: 'Open the web page this turn worked on, in the browser beside the chat', hidden: true }, 'Open page');
   const hideBtn = h('button.btn.close', { type: 'button', title: 'Close the chat; the session keeps running', 'aria-label': 'Close the chat' }, '✕');
-  const header = h('header.hc-head', {}, h('div.hc-who', {}, title, sub), pill, cost, changesBtn, termBtn, hideBtn);
+  const header = h('header.hc-head', {}, h('div.hc-who', {}, title, sub), pill, cost, pageBtn, changesBtn, termBtn, hideBtn);
 
   // The chat, what it's doing now, and what it's waiting on.
   const list = h('div.hc-list', { role: 'log', 'aria-live': 'polite' });
@@ -116,8 +119,51 @@ export function openChat(net: Net, workerId: string, opts: ChatPaneOptions) {
     if (!w || w.status !== 'working') return live.replaceChildren();
     const turn = currentTurn(page.messages);
     const started = [...page.messages].reverse().find((m) => m.role === 'you')?.at;
-    live.replaceChildren(liveLine(w.activity, countsLine(stepCounts(turn, true)), started ? elapsed(Date.now() - started) : ''));
+    const line = liveLine(w.activity, countsLine(stepCounts(turn, true)), started ? elapsed(Date.now() - started) : '');
+    if (turn.some((m) => officeBrowserTool(m.tool)))
+      line.append(h('button.hc-watch', { type: 'button', title: 'Watch it in the browser beside the chat', onclick: () => opts.onBrowse({ follow: workerId }) }, 'Watch'));
+    live.replaceChildren(line);
   };
+
+  // ---- The browser beside the chat ---------------------------------------------------------------
+  /** The turn in progress, by where it starts: each one opens the browser by itself at most once. */
+  const turnKey = () => {
+    const i = page.messages.map((m) => m.role).lastIndexOf('you');
+    return `${i}-${page.messages[i]?.at ?? ''}`;
+  };
+  let watched = '';
+  let shown = '';
+  /** It just finished a turn, while the chat was open. */
+  let finishing = false;
+  /** The page the latest turn worked on, to open now or from the button. */
+  const result = () => {
+    const w = worker();
+    const served = (store.services?.items ?? []).filter((x) => x.workerId === workerId);
+    return webResult(currentTurn(page.messages), served, w?.worktree?.path ?? store.project?.dir);
+  };
+  const browse = (r: NonNullable<ReturnType<typeof result>>) => opts.onBrowse('follow' in r ? { follow: workerId } : { open: r.open });
+  /** After each read: watch it use the browser as it starts to, and show the page once it's done. */
+  const browserNews = () => {
+    const key = turnKey();
+    const r = result();
+    pageBtn.hidden = !r || busy();
+    if (busy() && watched !== key && currentTurn(page.messages).some((m) => officeBrowserTool(m.tool))) {
+      watched = key;
+      opts.onBrowse({ follow: workerId });
+    }
+    if (finishing && !busy()) {
+      finishing = false;
+      if (r && shown !== key) {
+        shown = key;
+        browse(r);
+        toast('follow' in r ? 'It finished: its page is in the browser beside the chat' : `It finished: opened ${r.open.replace(/^file:\/\//, '')} beside the chat`);
+      }
+    }
+  };
+  pageBtn.addEventListener('click', () => {
+    const r = result();
+    if (r) browse(r);
+  });
 
   const draw = () => {
     drawChat(list, page, scroller, busy());
@@ -169,6 +215,7 @@ export function openChat(net: Net, workerId: string, opts: ChatPaneOptions) {
         page = body;
         draw();
       }
+      if (!closed) browserNews();
     } catch (e) {
       if (!page.mark && !closed) list.replaceChildren(h('p.hc-empty', {}, (e as Error).message));
     } finally {
@@ -200,7 +247,9 @@ export function openChat(net: Net, workerId: string, opts: ChatPaneOptions) {
       const was = seen;
       seen = now;
       // Its state changed (it finished, or stopped): what's running isn't any more.
-      if (was && was.split('|')[0] !== w.status) draw();
+      const before = was.split('|')[0];
+      if (was && before !== w.status) draw();
+      if ((before === 'working' || before === 'needs_input') && (w.status === 'done' || w.status === 'idle')) finishing = true;
       later();
     }
   });

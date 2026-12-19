@@ -160,3 +160,41 @@ export function elapsed(ms: number): string {
   if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`;
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
 }
+
+// ---- The web page a turn worked on -------------------------------------------------------------
+
+/** One of the office browser's tools (internal/webtools), which the harness's Browser can show live. */
+export function officeBrowserTool(tool: string | undefined): boolean {
+  return /(^|[_.])browser_(open|read|click|type|key|scroll|back|screenshot)$/.test(tool ?? '');
+}
+
+/** A file a web page is made of. */
+const WEB_FILE = /\.(html?|css|scss|sass|less|jsx?|tsx?|mjs|vue|svelte|astro)$/i;
+
+/** A web server a worker started (ServiceInfo, as the office lists them). */
+export interface Served {
+  host: string;
+  port: number;
+  since: number;
+}
+
+/**
+ * What to show once a turn that worked on a web page has finished: the worker's own tab in the
+ * office's browser when it looked at the page there itself, else its web server (the newest), else
+ * the page it edited as a file. null when the turn changed no web files.
+ * `base` is the folder it works in, for an edited file named relative to it.
+ */
+export function webResult(turn: ChatMessage[], served: Served[], base?: string): { follow: true } | { open: string } | null {
+  const edited = turn.filter((s) => toolVerb(s.tool) === 'edit' && WEB_FILE.test((s.text ?? '').trim())).map((s) => (s.text ?? '').trim());
+  if (!edited.length) return null;
+  if (turn.some((s) => officeBrowserTool(s.tool))) return { follow: true };
+  const server = [...served].sort((a, b) => b.since - a.since)[0];
+  if (server) {
+    const host = !server.host || server.host === '0.0.0.0' || server.host === '::' ? 'localhost' : server.host.includes(':') ? `[${server.host}]` : server.host;
+    return { open: `http://${host}:${server.port}/` };
+  }
+  const page = [...edited].reverse().find((p) => /\.html?$/i.test(p));
+  if (!page) return null;
+  const abs = page.startsWith('/') ? page : /^[a-z]:[\\/]/i.test(page) ? `/${page.replace(/\\/g, '/')}` : base ? `${base.replace(/\/+$/, '')}/${page.replace(/^\.\//, '')}` : '';
+  return abs ? { open: `file://${encodeURI(abs)}` } : null;
+}

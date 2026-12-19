@@ -66,6 +66,8 @@ body.harness .hc-head .btn:hover { background: var(--hover); color: var(--fg); }
 .hc-live { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 13.5px; color: var(--fg-2); }
 .hc-live-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: linear-gradient(90deg, var(--fg-2) 40%, var(--faint) 50%, var(--fg-2) 60%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: hc-shine 2.4s linear infinite; }
 .hc-live-tally { flex: none; font-size: 12.5px; color: var(--faint); }
+.hc-watch { flex: none; padding: 2px 10px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface); color: var(--fg-2); font: inherit; font-size: 12.5px; cursor: pointer; }
+.hc-watch:hover { background: var(--hover); color: var(--fg); }
 @keyframes hc-shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
 
 /* Waiting on you. */
@@ -87,3 +89,4 @@ body.harness .hc-box .hc-text { min-height: 52px; padding: 14px 16px 4px; resize
   .hc-spin, .hc-live-what { animation: none; }
   .hc-live-what { color: var(--fg-2); background: none; }
 }
+body.harness .hc-head .btn[hidden] { display: none; }
