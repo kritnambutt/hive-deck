@@ -251,7 +251,10 @@ const hearFromOffice: Hear = async (clip, before) => {
     if (before) q.set('before', before.slice(-BEFORE));
     steps(q);
     const r = await fetch(`/api/voice/hear${q.size ? `?${q}` : ''}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'audio/wav' }, body: clip as BodyInit });
-    const body = (await r.json()) as { text?: string; error?: string };
+    const body = (await r.json()) as { text?: string; error?: string; heard?: string; tidyError?: string };
+    // What the fix step changed, or why it couldn't, for anyone checking it in the console.
+    if (body.heard) console.info(`[dictation] Whisper heard "${body.heard}", fixed to "${body.text}"`);
+    if (body.tidyError) console.info(`[dictation] not fixed: ${body.tidyError}`);
     return r.ok ? { text: body.text ?? '' } : { error: body.error ?? `The office answered ${r.status}` };
   } catch (err) {
     return { error: (err as Error).message };
