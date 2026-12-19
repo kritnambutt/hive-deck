@@ -3,6 +3,8 @@ package main
 import (
 	"log"
 	"net/url"
+	"path"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -42,19 +44,29 @@ func officeOrigin() string {
 	return officeAt.origin
 }
 
-// toOpen is the URL a message asks for, if it's one to open: a web page (http or https), asked for
-// by the office's own page in the window's main frame.
+// toOpen is the URL a message asks for, if it's one to open: a web page (http or https), or a page
+// a session made on this computer (a file:// .html, which the browser opens: never another kind
+// of file, which the system might run), asked for by the office's own page in the window's main frame.
 func toOpen(message string, from *application.OriginInfo, office string) (string, bool) {
 	raw, ok := strings.CutPrefix(message, openPrefix)
 	if !ok || office == "" || from == nil || !from.IsMainFrame || !sameOrigin(from.Origin, office) {
 		return "", false
 	}
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil {
+		return "", false
+	}
+	switch {
+	case (u.Scheme == "http" || u.Scheme == "https") && u.Host != "":
+	case u.Scheme == "file" && u.Host == "" && u.RawQuery == "" && path.IsAbs(u.Path) && htmlPage.MatchString(u.Path):
+	default:
 		return "", false
 	}
 	return u.String(), true
 }
+
+// htmlPage is a web page's file name.
+var htmlPage = regexp.MustCompile(`(?i)\.html?$`)
 
 // wantsFocus says whether message asks for the window to come to the front, from the office's own
 // page in the window's main frame.

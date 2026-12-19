@@ -10468,6 +10468,58 @@
      "properties": {
       "t": {
        "type": "string",
+       "const": "worker.answer"
+      },
+      "workerId": {
+       "type": "string"
+      },
+      "answer": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "t",
+      "workerId",
+      "answer"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "t": {
+       "type": "string",
+       "const": "worker.configure"
+      },
+      "workerId": {
+       "type": "string"
+      },
+      "model": {
+       "type": "string"
+      },
+      "effort": {
+       "anyOf": [
+        {
+         "$ref": "#/definitions/AgentEffort"
+        },
+        {
+         "type": "string",
+         "const": ""
+        }
+       ]
+      }
+     },
+     "required": [
+      "t",
+      "workerId"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "t": {
+       "type": "string",
        "const": "station.prompt"
       },
       "deskId": {

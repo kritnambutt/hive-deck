@@ -228,6 +228,17 @@ export type WorkerClientMsg =
   /** With `issue`, the prompt hands the worker that GitHub issue, which is taken as for worker.spawn. */
   | { t: 'worker.prompt'; workerId: string; prompt: string; issue?: number }
   /**
+   * The answer to the question it's waiting on (an AskUserQuestion menu in its terminal): the menu is
+   * closed with Esc and the answer goes in as its next message, so it carries on with it.
+   */
+  | { t: 'worker.answer'; workerId: string; answer: string }
+  /**
+   * Another model or effort for a session that's already going: it starts again on them and carries on
+   * its conversation (in the middle of a turn, it picks up where it was). Leave one out to keep it;
+   * an empty model goes back to the provider's default.
+   */
+  | { t: 'worker.configure'; workerId: string; model?: string; effort?: AgentEffort | '' }
+  /**
    * A prompt for the agent standing by a board (`deskId` is its kiosk, see STATIONS in layout). It's
    * typed into its session, which is woken up first if it's asleep, or hired there when nobody is.
    */

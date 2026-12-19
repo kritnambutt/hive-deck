@@ -70,9 +70,18 @@ function fetchModels(provider: AgentProvider, then: () => void) {
 export interface AgentMenus extends ProviderPicker {
   /** Closes whichever menu is open. */
   close(): void;
+  /** Draws the chips again: the session's choice changed. */
+  refresh(): void;
 }
 
-export function agentMenus(project: ProjectInfo | null): AgentMenus {
+/** A session that's already going: its own model and effort, changed for it alone (the chat's chip). */
+export interface SessionChoice {
+  choice(): AgentChoice;
+  pick(c: AgentChoice): void;
+}
+
+/** The chips; with `session`, only the model-and-effort one, for that session. */
+export function agentMenus(project: ProjectInfo | null, session?: SessionChoice): AgentMenus {
   const providers = supportedProviders(project);
   const providerChip = h('button.mp-chip', { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Which agent runs the session' }) as HTMLButtonElement;
   const modelChip = h('button.mp-chip', { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Its model and effort' }) as HTMLButtonElement;
@@ -80,23 +89,30 @@ export function agentMenus(project: ProjectInfo | null): AgentMenus {
   const modelWrap = h('div.mp-wrap', {}, modelChip);
   const element = h('div.mp', {}, providerWrap, modelWrap);
   let open: { chip: HTMLButtonElement; menu: HTMLElement } | null = null;
+  const chosen = () => (session ? session.choice() : current(project));
+  providerWrap.hidden = !!session;
 
   const choose = (c: AgentChoice | null) => {
+    if (session) {
+      if (c) session.pick(tidy(c));
+      return paint();
+    }
     const def = officeChoice(project);
     // Back on exactly the default is the default again: it then follows Settings.
     picked = c && JSON.stringify(tidy(c)) !== JSON.stringify(tidy(def)) ? tidy(c) : null;
-    fetchModels(current(project).provider, paint);
+    fetchModels(chosen().provider, paint);
     paint();
   };
 
   const paint = () => {
-    const c = current(project);
+    const c = chosen();
     const meta = PROVIDER_META[c.provider];
     const ready = readinessNote(c.provider);
     providerChip.replaceChildren(...[h('span.mp-name', {}, PROVIDER_LABEL[c.provider]), ready ? h('span.mp-warn', { title: ready }, '!') : null, icon('mp-caret', CARET)].filter((n): n is HTMLElement => !!n));
     providerChip.title = ready || `Which agent runs the session${picked ? '' : ' (the default from Settings)'}`;
     const model = c.model ? nameOf(c.provider, c.model) : 'Default model';
     const effort = meta.takesEffort && c.effort ? EFFORT_LABEL[c.effort] : null;
+    modelChip.title = session ? 'Its model and effort: pick another and it carries on with it' : 'Its model and effort';
     modelChip.replaceChildren(...[h('span.mp-name', {}, model), effort ? h('span.mp-dim', {}, effort) : null, icon('mp-caret', CARET)].filter((n): n is HTMLElement => !!n));
     modelWrap.hidden = !meta.models && !meta.takesEffort;
     if (open) build(open.chip, open.menu);
@@ -120,7 +136,7 @@ export function agentMenus(project: ProjectInfo | null): AgentMenus {
   };
 
   const providerMenu = (menu: HTMLElement) => {
-    const c = current(project);
+    const c = chosen();
     menu.append(h('div.mp-head', {}, 'Agent'));
     const list = h('div.mp-list');
     menu.append(list);
@@ -130,7 +146,7 @@ export function agentMenus(project: ProjectInfo | null): AgentMenus {
   };
 
   const modelMenu = (menu: HTMLElement) => {
-    const c = current(project);
+    const c = chosen();
     fetchModels(c.provider, paint);
     learnClaudeAliases(store.workers.values());
     const meta = PROVIDER_META[c.provider];
@@ -162,7 +178,7 @@ export function agentMenus(project: ProjectInfo | null): AgentMenus {
       menu.append(effortRow(c));
     }
     if (field?.hint) menu.append(h('div.mp-foot', {}, field.hint));
-    if (picked) {
+    if (picked && !session) {
       menu.append(h('div.mp-line'));
       menu.append(item(`Use the default (${defaultLabel()})`, false, () => choose(null)));
     }
@@ -341,20 +357,21 @@ export function agentMenus(project: ProjectInfo | null): AgentMenus {
   learnClaudeAliases(store.workers.values());
   paint();
   void loadReadiness()?.then(paint);
-  fetchModels(current(project).provider, paint);
+  fetchModels(chosen().provider, paint);
   // Settings' default can change while this is showing; it stops listening once it's gone.
   const off = store.on('prompts', () => (element.isConnected ? paint() : off()));
 
   return {
     element,
     close,
-    value: () => current(project).provider,
+    refresh: () => paint(),
+    value: () => chosen().provider,
     model: () => {
-      const c = current(project);
+      const c = chosen();
       return c.model && PROVIDER_META[c.provider].validModel?.(c.model) ? c.model : undefined;
     },
     effort: () => {
-      const c = current(project);
+      const c = chosen();
       return PROVIDER_META[c.provider].takesEffort ? c.effort : undefined;
     },
     valid: () => true,

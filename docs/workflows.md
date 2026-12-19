@@ -44,6 +44,14 @@ Pick one beside **Team** in the harness's composer (or let the office pick from 
 watch it in the card under the project's name: where it stands, who has questions for you, each handoff,
 and the whole run as a flowchart.
 
+**One session** can follow a stages workflow too, without a team. Its menu in the composer picks one
+(**From what the task says**, the default, takes the stages workflow the task's words point to most:
+*Web app* for "ทำหน้าเว็บ…" or "a landing page"; **No workflow** sends only your message). Its stages go
+to the one agent after your message (`src/client/harness/solo-flow.ts`): work through them in order,
+keep them as its to-do list (the chat's plan bar shows them, ✓ done and ● the one it's on), ask you where
+a stage asks (Claude Code's question menu, which the chat shows as a card with the suggested answer and
+**Other**), wait for your OK where a stage needs one, and go back to the stage before a check that fails.
+
 ## Making your own: the workflow editor
 
 **Settings › Workflows** shows every workflow as its diagram. **Open editor** (or double-click one)

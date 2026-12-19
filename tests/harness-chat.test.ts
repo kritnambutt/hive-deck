@@ -58,3 +58,61 @@ test('a finished turn that changed a web page opens it: its own tab, its server,
   assert.equal(officeBrowserTool('mcp__office-web__browser_click'), true);
   assert.equal(officeBrowserTool('mcp__claude-in-chrome__navigate'), false);
 });
+
+test('the page a turn made: a local link in its answer, a published one, or none', async () => {
+  const { pageOf, linksIn, lastTurn } = await import('../src/client/harness/chat/shape.js');
+  const edit = (p: string): ChatMessage => ({ role: 'step', tool: 'Write', text: p });
+  const say = (text: string): ChatMessage => ({ role: 'agent', text });
+  assert.deepEqual(linksIn('See http://localhost:5173/, or (https://example.com/a).'), ['http://localhost:5173/', 'https://example.com/a']);
+  assert.equal(pageOf([step('Bash'), say('Running at http://0.0.0.0:8000/index.html')], []), 'http://localhost:8000/index.html');
+  // A link in a chat about something else isn't a page it made.
+  assert.equal(pageOf([say('The docs are at https://react.dev')], []), null);
+  assert.equal(pageOf([edit('/w/a.html'), say('Done: https://react.dev')], []), 'file:///w/a.html');
+  // Published as a claude.ai artifact: its link.
+  assert.equal(pageOf([step('mcp__claude-artifacts__publish_version'), say('Here it is: https://claude.ai/artifact/abc')], []), 'https://claude.ai/artifact/abc');
+  assert.deepEqual(lastTurn([{ role: 'you', text: 'a' }, say('b'), { role: 'you', text: 'c' }, say('d')]).map((m) => m.text), ['d']);
+});
+
+test('a question it asked: the one it suggests, and the answers as one message', async () => {
+  const { openQuestion, suggested, plainLabel, answerText, latestTodos, chatRows } = await import('../src/client/harness/chat/shape.js');
+  const ask: ChatMessage = { role: 'step', tool: 'AskUserQuestion', state: 'running', ask: [{ question: 'Style?', options: [{ label: 'Bold' }, { label: 'Calm (Recommended)' }] }] };
+  const ms: ChatMessage[] = [{ role: 'you', text: 'make a page' }, ask];
+  assert.equal(openQuestion(ms), ask);
+  assert.equal(openQuestion([...ms.slice(0, 1), { ...ask, state: 'done' }]), null);
+  assert.equal(chatRows(ms)[1].kind, 'ask');
+  assert.equal(suggested(ask.ask![0].options!), 1);
+  assert.equal(suggested([{ label: 'A' }, { label: 'B' }]), 0);
+  assert.equal(plainLabel('Calm (Recommended)'), 'Calm');
+  assert.equal(answerText(ask.ask!, ['Calm']), 'My answer to “Style?”: Calm');
+  assert.equal(answerText([{ question: 'A?' }, { question: 'B?' }], ['x', 'y']), 'My answers to your questions:\n- A? → x\n- B? → y');
+  assert.deepEqual(latestTodos([{ role: 'step', todos: [{ text: 'a', state: 'completed' }] }, { role: 'step', todos: [{ text: 'b', state: 'pending' }] }]), [{ text: 'b', state: 'pending' }]);
+});
+
+test('one session follows the workflow its task points to, told as stages', async () => {
+  const { soloPick, soloPrompt, stagesOf, keywordHits } = await import('../src/client/harness/solo-flow.js');
+  const web = {
+    name: 'web-app', label: 'Web app', about: '', keywords: ['web', 'landing', 'เว็บ'], shape: 'stages' as const, guidance: 'Run it.',
+    roles: [
+      { role: 'Interviewer', focus: 'Interview them.', kind: 'plan' as const, stage: 'Grill me', ask: true },
+      { role: 'Spec writer', focus: 'Write the spec.', kind: 'plan' as const, stage: 'Spec', approve: true },
+      { role: 'Developer', focus: 'Build it.', kind: 'build' as const, stage: 'Build' },
+      { role: 'Security', focus: 'Check security.', kind: 'verify' as const, stage: 'Code review' },
+      { role: 'Practice', focus: 'Check practice.', kind: 'verify' as const, stage: 'Code review' },
+    ],
+  };
+  const fix = { ...web, name: 'bugfix', label: 'Bug fix', keywords: ['bug'], shape: 'solo' as const };
+  assert.equal(keywordHits(web, 'ทำหน้าเว็บเปิดตัวหูฟัง'), 1);
+  assert.equal(keywordHits(web, 'a webhook'), 0);
+  assert.equal(soloPick('ทำหน้าเว็บเปิดตัวหูฟัง', [fix, web], '')?.name, 'web-app');
+  assert.equal(soloPick('fix the bug', [fix, web], ''), null);
+  assert.equal(soloPick('ทำหน้าเว็บ', [fix, web], 'none'), null);
+  assert.equal(soloPick('anything', [fix, web], 'bugfix')?.name, 'bugfix');
+  assert.deepEqual(stagesOf(web).map((s) => s.name), ['Grill me', 'Spec', 'Build', 'Code review']);
+  const p = soloPrompt('ทำหน้าเว็บ', web, 'claude');
+  assert.ok(p.startsWith('ทำหน้าเว็บ\n\n— Hive Deck workflow: Web app —\n'));
+  assert.match(p, /TodoWrite/);
+  assert.match(p, /1\. Grill me: Interview them\. Before going on, use the AskUserQuestion tool/);
+  assert.match(p, /2\. Spec: .*approve it/);
+  assert.match(p, /4\. Code review: Security: Check security\. Practice: Check practice\. Check it honestly; if it fails, go back to "Build"/);
+  assert.doesNotMatch(soloPrompt('x', web, 'codex'), /AskUserQuestion/);
+});

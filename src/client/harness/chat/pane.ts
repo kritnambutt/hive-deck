@@ -15,8 +15,11 @@ import { usageLabel, usageTitle } from '../../ui/usage';
 import { engineLabel, providerUsageState, resolvedProvider } from '../../ui/provider';
 import { isAsleep, sessionName } from '../../../shared/status';
 import { attachments, type Attachments } from '../attachments';
-import { countsLine, currentTurn, elapsed, officeBrowserTool, stepCounts, webResult, type ChatPage } from './shape';
+import { agentMenus } from '../model-picker';
+import { chatRows, countsLine, currentTurn, elapsed, lastTurn, latestTodos, officeBrowserTool, openQuestion, pageOf, stepCounts, webResult, type ChatPage } from './shape';
 import { drawChat, liveLine } from './view';
+import { pageCard } from './page-card';
+import { drawPlan } from './plan';
 
 /** How often the chat asks the office again while the session works, and while it doesn't. */
 const POLL_BUSY = 1_000;
@@ -72,14 +75,17 @@ export function openChat(net: Net, workerId: string, opts: ChatPaneOptions) {
   const cost = h('span.hc-cost');
   const changesBtn = h('button.btn', { type: 'button', title: 'What this session changed: files, diff, commit, open a PR' }, 'Changes');
   const termBtn = h('button.btn', { type: 'button', title: 'Its terminal, for a menu the chat can’t answer' }, 'Terminal');
-  const pageBtn = h('button.btn', { type: 'button', title: 'Open the web page this turn worked on, in the browser beside the chat', hidden: true }, 'Open page');
   const hideBtn = h('button.btn.close', { type: 'button', title: 'Close the chat; the session keeps running', 'aria-label': 'Close the chat' }, '✕');
-  const header = h('header.hc-head', {}, h('div.hc-who', {}, title, sub), pill, cost, pageBtn, changesBtn, termBtn, hideBtn);
+  const header = h('header.hc-head', {}, h('div.hc-who', {}, title, sub), pill, cost, changesBtn, termBtn, hideBtn);
 
   // The chat, what it's doing now, and what it's waiting on.
   const list = h('div.hc-list', { role: 'log', 'aria-live': 'polite' });
   const live = h('div.hc-live-slot');
-  const scroller = h('div.hc-scroll', {}, h('div.hc-col', {}, list, live));
+  /** The page its last turn made, under its answer. */
+  const pageSlot = h('div.hc-page-slot');
+  const scroller = h('div.hc-scroll', {}, h('div.hc-col', {}, list, pageSlot, live));
+  /** Its plan (the stages of its workflow), under the header. */
+  const planBar = h('div.hc-plan', { hidden: true });
   const waiting = h('div.hc-wait', { hidden: true });
 
   // The box for the next message.
@@ -90,9 +96,25 @@ export function openChat(net: Net, workerId: string, opts: ChatPaneOptions) {
   stop.innerHTML = STOP;
   const send = h('button.hx-c-go', { type: 'submit', title: 'Send (Enter; Shift+Enter for a new line)', 'aria-label': 'Send' });
   send.innerHTML = SEND;
-  const form = h('form.hc-compose', {}, h('div.hx-c-box.hc-box', {}, att.tray, dictate.field, h('div.hx-c-bar', {}, att.button, h('span.hc-grow'), dictate.controls, stop, send)));
+  // Its model and effort, which can change while it's going: it starts again on them and carries on.
+  const picker =
+    info.kind === 'agent'
+      ? agentMenus(store.project, {
+          choice: () => {
+            const w = worker();
+            return { provider: resolvedProvider(w?.provider, store.project), ...(w?.model ? { model: w.model } : {}), ...(w?.effort ? { effort: w.effort } : {}) };
+          },
+          pick: (c) => {
+            const w = worker();
+            if (!w || ((c.model ?? '') === (w.model ?? '') && (c.effort ?? '') === (w.effort ?? ''))) return;
+            net.send({ t: 'worker.configure', workerId, model: c.model ?? '', effort: c.effort ?? '' });
+            toast(busy() ? `${w.name} switches now and carries on where it was` : `${w.name} switches now; your next message goes to it`);
+          },
+        })
+      : null;
+  const form = h('form.hc-compose', {}, h('div.hx-c-box.hc-box', {}, att.tray, dictate.field, h('div.hx-c-bar', {}, att.button, picker?.element ?? null, h('span.hc-grow'), dictate.controls, stop, send)));
 
-  const el = h('div.modal.hx-chat', { role: 'region', 'aria-label': `${info.name} chat` }, header, scroller, waiting, form);
+  const el = h('div.modal.hx-chat', { role: 'region', 'aria-label': `${info.name} chat` }, header, planBar, scroller, waiting, form);
 
   let page: ChatPage = { source: 'log', messages: [], mark: '' };
   let timer = 0;
@@ -126,48 +148,73 @@ export function openChat(net: Net, workerId: string, opts: ChatPaneOptions) {
   };
 
   // ---- The browser beside the chat ---------------------------------------------------------------
-  /** The turn in progress, by where it starts: each one opens the browser by itself at most once. */
+  /** The turn in progress, by when it started: each one opens the browser by itself at most once. */
   const turnKey = () => {
-    const i = page.messages.map((m) => m.role).lastIndexOf('you');
-    return `${i}-${page.messages[i]?.at ?? ''}`;
+    const you = [...page.messages].reverse().find((m) => m.role === 'you');
+    return you ? `${you.at ?? 0}-${(you.text ?? '').length}` : '';
   };
+  /** The turn whose page was shown last, kept across windows: opening the chat again doesn't show it again. */
+  const SHOWN = `hc-shown:${workerId}`;
   let watched = '';
-  let shown = '';
   /** It just finished a turn, while the chat was open. */
   let finishing = false;
-  /** The page the latest turn worked on, to open now or from the button. */
-  const result = () => {
-    const w = worker();
-    const served = (store.services?.items ?? []).filter((x) => x.workerId === workerId);
-    return webResult(currentTurn(page.messages), served, w?.worktree?.path ?? store.project?.dir);
-  };
+  /** The first read since the chat opened. */
+  let first = true;
+  const served = () => (store.services?.items ?? []).filter((x) => x.workerId === workerId);
+  const base = () => worker()?.worktree?.path ?? store.project?.dir;
+  /** What to show of the page the latest turn made: its tab, or the page. */
+  const result = () => webResult(lastTurn(page.messages), served(), base());
   const browse = (r: NonNullable<ReturnType<typeof result>>) => opts.onBrowse('follow' in r ? { follow: workerId } : { open: r.open });
   /** After each read: watch it use the browser as it starts to, and show the page once it's done. */
   const browserNews = () => {
     const key = turnKey();
-    const r = result();
-    pageBtn.hidden = !r || busy();
     if (busy() && watched !== key && currentTurn(page.messages).some((m) => officeBrowserTool(m.tool))) {
       watched = key;
       opts.onBrowse({ follow: workerId });
     }
-    if (finishing && !busy()) {
-      finishing = false;
-      if (r && shown !== key) {
-        shown = key;
-        browse(r);
-        toast('follow' in r ? 'It finished: its page is in the browser beside the chat' : `It finished: opened ${r.open.replace(/^file:\/\//, '')} beside the chat`);
-      }
+    // Finished while you watched, or finished lately and you open the chat now: its page, once.
+    const last = page.messages[page.messages.length - 1]?.at ?? 0;
+    const lately = first && !!last && Date.now() - last < 15 * 60_000;
+    const r = busy() ? null : result();
+    if ((finishing || lately) && r && key && localStorage.getItem(SHOWN) !== key) {
+      localStorage.setItem(SHOWN, key);
+      browse(r);
+      toast('follow' in r ? 'It finished: its page is in the browser beside the chat' : `It finished: opened ${r.open.replace(/^file:\/\//, '')} beside the chat`);
     }
+    if (!busy()) finishing = false;
+    first = false;
   };
-  pageBtn.addEventListener('click', () => {
-    const r = result();
-    if (r) browse(r);
-  });
+  /** The card for the page under its answer, once the turn is over. */
+  const drawPage = () => {
+    const r = busy() ? null : result();
+    const url = r ? pageOf(lastTurn(page.messages), served(), base()) : null;
+    const at = r ? (url ?? 'its tab') : '';
+    if (pageSlot.dataset.url === at) return;
+    pageSlot.dataset.url = at;
+    pageSlot.replaceChildren(...(r ? [pageCard(url, () => browse(r))] : []));
+  };
+
+  // ---- Its question ------------------------------------------------------------------------------
+  /** Your answer to what it asked: its menu closes and the answer goes in as its next message. */
+  const answer = (text: string) => {
+    net.send({ t: 'worker.answer', workerId, answer: text });
+    later(900);
+  };
+  /** The row of the question it's waiting on now, if it is. */
+  const askingKey = () => {
+    const q = busy() ? openQuestion(page.messages) : null;
+    return q ? (chatRows(page.messages).find((r) => r.messages[0] === q)?.key ?? null) : null;
+  };
 
   const draw = () => {
-    drawChat(list, page, scroller, busy());
+    const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+    drawChat(list, page, scroller, busy(), { key: askingKey(), answer });
+    // The bar under it says whether the question is a card above, which only the chat knows.
+    if (worker()?.status === 'needs_input') drawWorker();
+    drawPlan(planBar, latestTodos(page.messages));
+    drawPage();
     drawLive();
+    if (atBottom) scroller.scrollTop = scroller.scrollHeight;
   };
 
   const drawWorker = () => {
@@ -188,14 +235,30 @@ export function openChat(net: Net, workerId: string, opts: ChatPaneOptions) {
     if (asks) {
       const what = w.activity ?? 'It’s waiting for you';
       const permission = /^Wants permission/i.test(what);
-      const choices = permission
-        ? [h('button.btn.primary', { type: 'button', onclick: () => keys('\r') }, 'Allow'), h('button.btn', { type: 'button', onclick: () => keys('\x1b') }, 'Deny')]
-        : [];
-      waiting.replaceChildren(
-        h('span.hc-wait-what', {}, what),
-        ...choices,
-        h('button.btn', { type: 'button', onclick: () => opts.onTerminal() }, permission ? 'More choices' : 'Answer in terminal'),
-      );
+      const asked = !permission && !!openQuestion(page.messages);
+      const shape = `${what}|${asked}`;
+      // Drawn again on each update; what's typed in its box stays.
+      if (waiting.dataset.shape !== shape) {
+        waiting.dataset.shape = shape;
+        const choices = permission
+          ? [h('button.btn.primary', { type: 'button', onclick: () => keys('\r') }, 'Allow'), h('button.btn', { type: 'button', onclick: () => keys('\x1b') }, 'Deny')]
+          : [];
+        // A question the chat can't show as a card (its CLI keeps no transcript of it): answer it in words here.
+        const reply = !permission && !asked ? (h('input.hc-wait-reply', { type: 'text', placeholder: 'Type your answer', 'aria-label': 'Your answer' }) as HTMLInputElement) : null;
+        reply?.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && reply.value.trim()) {
+            e.preventDefault();
+            answer(reply.value.trim());
+            reply.value = '';
+          }
+        });
+        waiting.replaceChildren(
+          h('span.hc-wait-what', {}, asked ? 'It’s asking you: pick an answer above' : what),
+          ...choices,
+          ...(reply ? [reply] : []),
+          h('button.btn', { type: 'button', onclick: () => opts.onTerminal() }, permission ? 'More choices' : 'Answer in terminal'),
+        );
+      }
     }
     if (queued && !isAsleep(w.status) && w.status !== 'starting') {
       net.send({ t: 'worker.prompt', workerId, prompt: queued });
@@ -242,6 +305,7 @@ export function openChat(net: Net, workerId: string, opts: ChatPaneOptions) {
     const w = worker();
     if (!w) return modal.close();
     drawWorker();
+    picker?.refresh();
     const now = `${w.status}|${w.activity ?? ''}`;
     if (now !== seen) {
       const was = seen;

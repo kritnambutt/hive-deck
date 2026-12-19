@@ -47,8 +47,15 @@ func (o *Office) serveConversation(w http.ResponseWriter, r *http.Request) {
 	}
 	var chat convo.Chat
 	want := r.URL.Query().Get("mark")
+	// What it said as its last turn ended, as its Stop hook had it: the chat shows that answer even
+	// when the transcript doesn't have it, and a new one is news to the chat (it's in the mark).
+	answer, answerAt := f.workers.LastAnswer(id)
+	also := ""
+	if answer != "" {
+		also = "~" + strconv.FormatInt(answerAt, 10)
+	}
 	if file, format := f.workers.Conversation(id); file != "" {
-		if m := convo.MarkOf(file); want != "" && m == want {
+		if m := convo.MarkOf(file) + also; want != "" && m == want {
 			httpapi.Send(w, http.StatusOK, map[string]any{"same": true, "mark": m})
 			return
 		}
@@ -59,6 +66,8 @@ func (o *Office) serveConversation(w http.ResponseWriter, r *http.Request) {
 	} else {
 		chat = convo.FromLog(f.workers.Journal().Tail(id, 2000))
 	}
+	chat = convo.WithAnswer(chat, answer, answerAt)
+	chat.Mark += also
 	if want != "" && want == chat.Mark {
 		httpapi.Send(w, http.StatusOK, map[string]any{"same": true, "mark": chat.Mark})
 		return

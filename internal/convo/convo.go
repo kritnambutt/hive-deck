@@ -60,6 +60,10 @@ type Message struct {
 	// State is how a step is getting on: Running, Done, Failed or Stopped ("" when the file
 	// doesn't say, as an older one doesn't).
 	State string `json:"state,omitempty"`
+	// Ask is what a step that asked the person something asked (AskUserQuestion).
+	Ask []Question `json:"ask,omitempty"`
+	// Todos is the to-do list a step wrote down (TodoWrite, update_plan): the whole list, as it stood.
+	Todos []Todo `json:"todos,omitempty"`
 	// call is the id its CLI gave the step's tool call, to find its result by.
 	call string
 }
@@ -107,16 +111,23 @@ func Read(file string, format Format) (Chat, error) {
 	if _, err := f.Seek(start, io.SeekStart); err != nil {
 		return chat, err
 	}
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64<<10), 16<<20)
+	rd := bufio.NewReaderSize(f, 64<<10)
 	first := start > 0 // the first line read from the middle of the file is only part of one
 	results := map[string]string{}
-	for sc.Scan() {
+	var readErr error
+	for {
+		raw, err := readLine(rd)
+		if err != nil {
+			if err != io.EOF {
+				readErr = err
+			}
+			break
+		}
 		if first {
 			first = false
 			continue
 		}
-		line := bytes.TrimSpace(sc.Bytes())
+		line := bytes.TrimSpace(raw)
 		if len(line) == 0 || line[0] != '{' {
 			continue
 		}
@@ -132,7 +143,41 @@ func Read(file string, format Format) (Chat, error) {
 	}
 	settle(chat.Messages, results)
 	chat.Messages = last(chat.Messages)
-	return chat, sc.Err()
+	return chat, readErr
+}
+
+// MaxLine is the longest line read: a longer one (a tool's call or result that carried a whole
+// page, or a picture) is skipped, and the lines after it are still read.
+const MaxLine = 16 << 20
+
+// readLine is the next line of rd without its newline; one longer than MaxLine comes back empty.
+// The last line counts even without a newline at its end.
+func readLine(rd *bufio.Reader) ([]byte, error) {
+	var buf []byte
+	long := false
+	for {
+		part, err := rd.ReadSlice('\n')
+		if !long {
+			if len(buf)+len(part) > MaxLine {
+				long, buf = true, nil
+			} else {
+				buf = append(buf, part...)
+			}
+		}
+		switch err {
+		case nil:
+			return buf, nil
+		case bufio.ErrBufferFull:
+			continue
+		case io.EOF:
+			if len(buf) > 0 || long {
+				return buf, nil
+			}
+			return nil, io.EOF
+		default:
+			return nil, err
+		}
+	}
 }
 
 // FromLog is the conversation as a worker's event log has it: the prompts, the tools and what
@@ -275,7 +320,7 @@ func claudeLine(line []byte, results map[string]string) []Message {
 				out = append(out, clip(Message{Role: Agent, Text: t, At: at}))
 			}
 		case b.Type == "tool_use":
-			out = append(out, clip(Message{Role: Step, Tool: b.Name, Text: summary(b.Name, b.Input), At: at, call: b.ID}))
+			out = append(out, withExtras(clip(Message{Role: Step, Tool: b.Name, Text: summary(b.Name, b.Input), At: at, call: b.ID}), b.Input))
 		case b.Type == "tool_result" && b.ToolUseID != "":
 			results[b.ToolUseID] = Done
 			if b.IsError {
@@ -369,7 +414,7 @@ func codexLine(line []byte, results map[string]string) []Message {
 		if p.Type == "custom_tool_call" {
 			args, _ = json.Marshal(map[string]string{"input": p.Input})
 		}
-		return []Message{clip(Message{Role: Step, Tool: p.Name, Text: summary(p.Name, args), At: at, call: p.CallID})}
+		return []Message{withExtras(clip(Message{Role: Step, Tool: p.Name, Text: summary(p.Name, args), At: at, call: p.CallID}), args)}
 	case e.Type == "response_item" && p.Type == "local_shell_call":
 		return []Message{clip(Message{Role: Step, Tool: "shell", Text: summary("shell", p.Action), At: at, call: p.CallID})}
 	case e.Type == "response_item" && (p.Type == "function_call_output" || p.Type == "custom_tool_call_output") && p.CallID != "":
