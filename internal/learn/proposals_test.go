@@ -58,3 +58,27 @@ func TestDraftWritesTheWholeTextAndPickChoosesAPlace(t *testing.T) {
 		t.Fatal("not changed")
 	}
 }
+
+func TestSteerChangesTheDraftOrMovesIt(t *testing.T) {
+	reply := map[string]any{}
+	ask := &smallmodel.Asker{Run: func(system, input, schema string) ([]byte, error) { return json.Marshal(reply) }}
+	places := []Place{{Target: "rules", Scope: "floor", Name: RulesFile}, {Target: "workflow", Scope: "machine", Name: "web-app"}}
+	ctx := context.Background()
+
+	reply = map[string]any{"choice": 1, "changed": true, "text": "Plan first.\nReal names.", "note": "added names"}
+	if at, text, note, changed, err := Steer(ctx, ask, places, 1, "", "Plan first.\n", "use real names"); err != nil || at != 1 || !changed || text != "Plan first.\nReal names.\n" || note != "added names" {
+		t.Fatalf("same place: %d %q %q %v %v", at, text, note, changed, err)
+	}
+	reply = map[string]any{"choice": 0, "changed": true, "text": "", "note": "moved"}
+	if at, text, _, changed, err := Steer(ctx, ask, places, 1, "", "Plan first.\n", "put it in the rules"); err != nil || at != 0 || !changed || text != "" {
+		t.Fatalf("moved: %d %q %v %v", at, text, changed, err)
+	}
+	reply = map[string]any{"choice": 1, "changed": false, "text": "", "note": "it already says that"}
+	if at, text, note, changed, _ := Steer(ctx, ask, places, 1, "", "Plan first.\n", "plan first"); changed || at != 1 || text != "Plan first.\n" || note != "it already says that" {
+		t.Fatalf("no change: %d %q %q %v", at, text, note, changed)
+	}
+	reply = map[string]any{"choice": 1, "changed": true, "text": strings.Repeat("x", 9000), "note": ""}
+	if _, _, _, _, err := Steer(ctx, ask, places, 1, "", "Plan first.\n", "longer"); err == nil {
+		t.Fatal("a far longer draft was kept")
+	}
+}

@@ -3604,6 +3604,10 @@
      "type": "string",
      "description": "One line to remember, written when the case came in."
     },
+    "session": {
+     "type": "string",
+     "description": "The session (worker id) whose chat it came from, so that chat can show what it learned."
+    },
     "dismissed": {
      "type": "boolean"
     }
@@ -3701,6 +3705,30 @@
      "required": [
       "t",
       "floor"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "t": {
+       "type": "string",
+       "const": "learn.talk"
+      },
+      "floor": {
+       "type": "string"
+      },
+      "text": {
+       "type": "string"
+      },
+      "id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "t",
+      "floor",
+      "text"
      ],
      "additionalProperties": false
     },
@@ -3927,6 +3955,17 @@
      },
      "description": "The cases it came from, so they aren't proposed from twice."
     },
+    "session": {
+     "type": "string",
+     "description": "The session (worker id) whose chat it came from: that chat shows it, to apply there."
+    },
+    "talk": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/LearnTalk"
+     },
+     "description": "What was said about it since: your asks to change it, and what was changed."
+    },
     "status": {
      "type": "string",
      "enum": [
@@ -4055,6 +4094,13 @@
      },
      "description": "Changes drafted from the lessons, the newest first."
     },
+    "talk": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/LearnTalk"
+     },
+     "description": "What was said to Learning in Settings lately, and its answers, the oldest first."
+    },
     "machine": {
      "type": "array",
      "items": {
@@ -4077,10 +4123,40 @@
     "cases",
     "everywhere",
     "proposals",
+    "talk",
     "machine",
     "floor"
    ],
    "additionalProperties": false
+  },
+  "LearnTalk": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "type": "string",
+     "enum": [
+      "you",
+      "learning"
+     ]
+    },
+    "text": {
+     "type": "string"
+    },
+    "at": {
+     "type": "number"
+    },
+    "proposal": {
+     "type": "string",
+     "description": "The drafted change it's about, if it's about one."
+    }
+   },
+   "required": [
+    "from",
+    "text",
+    "at"
+   ],
+   "additionalProperties": false,
+   "description": "A line of talking to Learning: what you told it, or what it answered."
   },
   "LeaveOnMergeState": {
    "type": "object",

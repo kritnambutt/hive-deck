@@ -8,6 +8,8 @@ import { store } from '../state';
 import type { LearnCase, LearnSkill, LearnState, ServerMsg, SkillVersion, WorkflowScope } from '../../shared/protocol';
 import { h, timeAgo } from '../ui/dom';
 import { proposalsBlock } from './learning-proposals';
+import { setLearnState } from './learn-live';
+import { talkBlock } from './learning-talk';
 
 let state: LearnState | null = null;
 let error = '';
@@ -17,12 +19,12 @@ let repaint: (() => void) | null = null;
 export function routeLearnMessage(msg: ServerMsg) {
   if (msg.t !== 'learn.state' && msg.t !== 'learn.error') return;
   if (msg.floor !== store.floor) return;
-  if (msg.t === 'learn.state') ((state = msg.state), (error = ''));
+  if (msg.t === 'learn.state') ((state = msg.state), (error = ''), setLearnState(msg.floor, msg.state));
   else error = msg.error;
   repaint?.();
 }
 
-const KIND: Record<string, string> = { 'verify-fail': 'Checker said FAIL', 'run-failed': 'Run ended failing', chat: 'From a chat', note: 'Written down' };
+const KIND: Record<string, string> = { 'verify-fail': 'Checker said FAIL', 'run-failed': 'Run ended failing', chat: 'From a chat', note: 'You told it' };
 
 /** One line on how a rewrite did against what was live. */
 export function evalLine(v: SkillVersion): string {
@@ -76,12 +78,6 @@ export function learningPane(net: Net, paint: () => void): HTMLElement[] {
   }
   const s = state;
   const open = s.cases.filter((k) => !k.dismissed);
-  const note = h('input.hx-set-input', { type: 'text', placeholder: 'A lesson to remember, like “Run the tests before saying done”', 'aria-label': 'A lesson to remember' }) as HTMLInputElement;
-  const add = () => {
-    const text = note.value.trim();
-    if (text) net.send({ t: 'learn.note', floor, text });
-  };
-  note.addEventListener('keydown', (e) => e.key === 'Enter' && add());
   const caseList = (list: LearnCase[], scope: WorkflowScope, empty: string) => list.length
     ? h('ul.hx-set-skills', {}, ...list.slice(0, 30).map((k) =>
         h('li', {},
@@ -100,10 +96,10 @@ export function learningPane(net: Net, paint: () => void): HTMLElement[] {
     h('p.hx-set-note', {}, 'The office learns by itself from your chats: mistakes, how you want work done, and what each project needs. Every new session reads the newest lessons before it starts, and the office drafts changes to rules, AGENTS.md, skills and workflows for you to look at. Set aside a lesson you don’t want.'),
     s.busy ? h('p.hx-set-note.hx-learn-busy', {}, `${s.busy}…`) : null,
     h('p.hx-set-problems', { hidden: !error }, error),
+    ...(store.me.admin ? talkBlock(net, floor, s) : []),
     ...proposalsBlock(net, floor, s.proposals ?? [], busy, open.length + everywhere.length > 0),
     h('h3', {}, `Learned on this project (${open.length})`),
     caseList(open, 'floor', 'Nothing yet. When your reply in a chat shows something went wrong, or says how you want things done from now on, the office keeps the lesson here by itself.'),
-    store.me.admin ? h('div.hx-set-actions', {}, note, h('button.btn', { type: 'button', onclick: add }, 'Write it down')) : null,
     h('h3', {}, `Learned for every project (${everywhere.length})`),
     caseList(everywhere, 'machine', 'Nothing yet. How you like to work anywhere (like “show me a plan before building”) is kept here.'),
     h('h3', {}, 'Skills on this computer'),

@@ -71,12 +71,14 @@ func (o *Office) learnFromChat(f *Floor, worker, reply string) {
 	if l.Everywhere {
 		cases, where = o.machineCases(), " (for every project)"
 	}
-	if _, err := cases.Add(protocol.LearnCase{Kind: "chat", Goal: turn.Goal, By: info.Name, Report: turn.Report(), Lesson: l.Lesson}); err != nil {
+	k, err := cases.Add(protocol.LearnCase{Kind: "chat", Goal: turn.Goal, By: info.Name, Report: turn.Report(), Lesson: l.Lesson, Session: &worker})
+	if err != nil {
 		return
 	}
 	o.learnChanged(f)
 	o.learnToast(f, "Learned from "+info.Name+"'s chat"+where+": "+l.Lesson, "info")
-	o.propose(f, false)
+	// Drafted at once from this lesson, so the chat it came from can show the change to apply there.
+	o.proposeFrom(f, []protocol.LearnCase{k}, l.Everywhere, draftFor{session: worker})
 }
 
 // withLessons is a floor's customization with its lessons, and the ones that hold everywhere, added

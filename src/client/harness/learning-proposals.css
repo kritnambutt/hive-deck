@@ -8,8 +8,20 @@
 .hx-diff-line { display: flex; gap: 8px; padding: 0 10px; white-space: pre-wrap; word-break: break-word; }
 .hx-diff-line.add { background: color-mix(in srgb, var(--green, #2da44e) 16%, transparent); }
 .hx-diff-line.del { background: color-mix(in srgb, var(--red, #cf222e) 12%, transparent); }
-.hx-diff-line mark { color: inherit; border-radius: 3px; padding: 0 1px; }
-.hx-diff-line.add mark { background: color-mix(in srgb, var(--green, #2da44e) 38%, transparent); }
-.hx-diff-line.del mark { background: color-mix(in srgb, var(--red, #cf222e) 32%, transparent); text-decoration: line-through; }
+.hx-diff-line ins, .hx-diff-line del { border-radius: 3px; padding: 0 1px; color: inherit; }
+.hx-diff-line ins { text-decoration: none; background: color-mix(in srgb, var(--green, #2da44e) 30%, transparent); }
+.hx-diff-line del { background: color-mix(in srgb, var(--red, #cf222e) 22%, transparent); text-decoration: line-through; }
 .hx-diff-op { flex: none; width: 1ch; color: var(--fg-2); user-select: none; }
 .hx-diff-skip { padding: 2px 10px; color: var(--fg-2); font-style: italic; border-block: 1px dashed var(--line); }
+
+/* Talking to Learning (learning-talk.ts). */
+.hx-talk { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.hx-talk-text { width: 100%; min-height: 44px; resize: vertical; border: 0; outline: 0; background: transparent; color: var(--fg); font: inherit; }
+.hx-talk-bar { display: flex; align-items: center; gap: 8px; }
+.hx-talk-bar .hc-grow { flex: 1; }
+.hx-talk-busy { color: var(--fg-2); font-size: 12.5px; }
+.hx-talk-lines { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.hx-talk-line { display: flex; flex-direction: column; gap: 1px; max-width: 85%; padding: 7px 11px; border-radius: 12px; font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hx-talk-line.you { align-self: flex-end; background: var(--surface-2); }
+.hx-talk-line.learning { align-self: flex-start; border: 1px solid var(--line); }
+.hx-talk-who { font-size: 11px; color: var(--fg-2); font-weight: 600; }

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/kritnambutt/hive-deck/internal/custom"
 	"github.com/kritnambutt/hive-deck/internal/learn"
@@ -156,8 +157,7 @@ func (o *Office) writeTo(f *Floor, p protocol.LearnProposal, text, by string) er
 // it, so they hear when there's nothing to draft.
 func (o *Office) propose(f *Floor, asked bool) {
 	floorOnes, machineOnes := casesOf(f).Open(12), o.machineCases().Open(6)
-	props := proposalsOf(f)
-	fresh := props.Fresh(append(append([]protocol.LearnCase{}, floorOnes...), machineOnes...))
+	fresh := proposalsOf(f).Fresh(append(append([]protocol.LearnCase{}, floorOnes...), machineOnes...))
 	if len(fresh) == 0 {
 		if asked {
 			o.learnToast(f, "Every lesson here already has a drafted change.", "info")
@@ -167,10 +167,49 @@ func (o *Office) propose(f *Floor, asked bool) {
 	if len(fresh) > 8 {
 		fresh = fresh[:8]
 	}
-	if _, busy := learnBusy.LoadOrStore(f.id, "Drafting a change from what was learned"); busy {
-		if asked {
-			o.learnToast(f, "The office is already working on this floor's learning.", "info")
+	everywhere := false
+	for _, k := range fresh {
+		for _, m := range machineOnes {
+			everywhere = everywhere || m.Id == k.Id
 		}
+	}
+	o.proposeFrom(f, fresh, everywhere, draftFor{asked: asked})
+}
+
+// draftFor is who a draft is for: someone who asked for one in Settings (asked), what they told
+// Learning there (said), or the session whose chat the lesson came from.
+type draftFor struct {
+	asked   bool
+	said    string
+	session string
+}
+
+// placeLabel names a place for a person.
+func placeLabel(target string, scope protocol.WorkflowScope, name string) string {
+	whose := "this project"
+	if scope == "machine" {
+		whose = "every project"
+	}
+	switch target {
+	case "rules":
+		return "the rules for " + whose
+	case "agents-md":
+		return "the project's AGENTS.md"
+	}
+	return "the " + target + " " + name + " (" + whose + ")"
+}
+
+// proposeFrom drafts one change from fresh's lessons, telling who it's for how it went.
+func (o *Office) proposeFrom(f *Floor, fresh []protocol.LearnCase, everywhere bool, to draftFor) {
+	tell := func(text string, proposal *string) {
+		if to.said != "" {
+			o.learnSays(f, text, proposal)
+		} else if to.asked {
+			o.learnToast(f, text, "info")
+		}
+	}
+	if !o.claimLearning(f, "Drafting a change from what was learned") {
+		tell("The office is still busy with this project's learning. Try again in a minute.", nil)
 		return
 	}
 	defer func() {
@@ -178,18 +217,10 @@ func (o *Office) propose(f *Floor, asked bool) {
 		o.learnChanged(f)
 	}()
 	o.learnChanged(f)
-	everywhere := false
-	for _, k := range fresh {
-		for _, m := range machineOnes {
-			everywhere = everywhere || m.Id == k.Id
-		}
-	}
 	ctx, ask := context.Background(), askerOf(o)
 	place, why, ok, err := learn.Pick(ctx, ask, fresh, o.places(f, everywhere))
 	if err != nil || !ok {
-		if asked {
-			o.learnToast(f, "Nothing the office learned needs a change to a rule, skill or workflow yet.", "info")
-		}
+		tell("Kept it as a lesson every new session reads. Nothing in the rules, skills or workflows needs to change for it.", nil)
 		return
 	}
 	before, err := o.textOf(f, place.Target, place.Scope, place.Name)
@@ -198,9 +229,7 @@ func (o *Office) propose(f *Floor, asked bool) {
 	}
 	after, note, changed, err := learn.Draft(ctx, ask, place, before, fresh)
 	if err != nil || !changed {
-		if asked {
-			o.learnToast(f, "Nothing the office learned needs a change to "+place.Name+" yet.", "info")
-		}
+		tell("Kept it as a lesson every new session reads. "+place.Name+" already says what it needs.", nil)
 		return
 	}
 	p := protocol.LearnProposal{Target: place.Target, Scope: place.Scope, Name: place.Name, Why: why, Before: before, After: after}
@@ -211,10 +240,36 @@ func (o *Office) propose(f *Floor, asked bool) {
 		p.Lessons = append(p.Lessons, k.Lesson)
 		p.Cases = append(p.Cases, k.Id)
 	}
-	if _, err := props.Add(p); err != nil {
+	where := placeLabel(place.Target, place.Scope, place.Name)
+	now := float64(time.Now().UnixMilli())
+	if to.session != "" {
+		s := to.session
+		p.Session = &s
+		p.Talk = []protocol.LearnTalk{{From: "learning", At: now, Text: "From what you said, I'd change " + where + ": " + p.Why + " Apply it, or tell me what to change."}}
+	}
+	p, err = proposalsOf(f).Add(p)
+	if err != nil {
 		return
 	}
-	o.learnToast(f, "Drafted a change to "+place.Name+" from what was learned. See it in Settings › Learning.", "info")
+	if to.said != "" {
+		tell("I'd change "+where+": "+p.Why+" It's below: Apply it, or tell me what to change.", &p.Id)
+		return
+	}
+	if to.session == "" {
+		o.learnToast(f, "Drafted a change to "+place.Name+" from what was learned. See it in Settings › Learning.", "info")
+	}
+}
+
+// claimLearning waits (up to two minutes) until nothing else works on f's learning, and marks it
+// busy with what; false when it stayed busy.
+func (o *Office) claimLearning(f *Floor, what string) bool {
+	for range 240 {
+		if _, busy := learnBusy.LoadOrStore(f.id, what); !busy {
+			return true
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return false
 }
 
 func proposalMsg(o *Office, c *Client, msg Msg) {

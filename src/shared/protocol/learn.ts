@@ -19,7 +19,18 @@ export interface LearnCase {
   report: string;
   /** One line to remember, written when the case came in. */
   lesson: string;
+  /** The session (worker id) whose chat it came from, so that chat can show what it learned. */
+  session?: string;
   dismissed?: boolean;
+}
+
+/** A line of talking to Learning: what you told it, or what it answered. */
+export interface LearnTalk {
+  from: 'you' | 'learning';
+  text: string;
+  at: number;
+  /** The drafted change it's about, if it's about one. */
+  proposal?: string;
 }
 
 /** How a candidate did against the live version, judged on the floor's cases. */
@@ -79,6 +90,10 @@ export interface LearnProposal {
   lessons: string[];
   /** The cases it came from, so they aren't proposed from twice. */
   cases: string[];
+  /** The session (worker id) whose chat it came from: that chat shows it, to apply there. */
+  session?: string;
+  /** What was said about it since: your asks to change it, and what was changed. */
+  talk?: LearnTalk[];
   status: 'open' | 'applied' | 'dismissed' | 'undone';
 }
 
@@ -88,6 +103,8 @@ export interface LearnState {
   everywhere: LearnCase[];
   /** Changes drafted from the lessons, the newest first. */
   proposals: LearnProposal[];
+  /** What was said to Learning in Settings lately, and its answers, the oldest first. */
+  talk: LearnTalk[];
   /** The skills that can be revised: the machine's (with the built-in ones), then the floor's. */
   machine: LearnSkill[];
   floor: LearnSkill[];
@@ -102,6 +119,11 @@ export type LearnClientMsg =
   | { t: 'learn.dismiss'; floor: string; id: string; scope?: WorkflowScope }
   /** Draft a change from the lessons now. */
   | { t: 'learn.propose'; floor: string }
+  /**
+   * Tell Learning something in your own words: with id, how to change that drafted change (or where
+   * else it should go); without, something to improve, which it keeps as a lesson and drafts a change from.
+   */
+  | { t: 'learn.talk'; floor: string; text: string; id?: string }
   /** Make a drafted change, set it aside, or put back what was there before it. */
   | { t: 'learn.apply'; floor: string; id: string }
   | { t: 'learn.reject'; floor: string; id: string }

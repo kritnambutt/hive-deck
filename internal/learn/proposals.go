@@ -229,3 +229,47 @@ func Draft(ctx context.Context, ask *smallmodel.Asker, place Place, current stri
 	}
 	return text + "\n", Cut(oneLine(out.Note), 200), true, nil
 }
+
+// ---- Changing a draft the way the person asks ------------------------------------------------
+
+const steerSchema = `{"type":"object","properties":{"choice":{"type":"integer"},"changed":{"type":"boolean"},"text":{"type":"string"},"note":{"type":"string","maxLength":300}},"required":["choice","changed","text","note"],"additionalProperties":false}`
+
+const steerSystem = `You drafted a change to one text coding agents read before they work, and the person tells you, in their own words, what they want instead. You get the numbered places a change can go, which one the draft is in, that text as it was, your draft, and what the person said.
+
+- When they want it somewhere else (for example "put it in the project context, not the workflow"), answer that place's number as choice, changed true and text "" (it will be drafted there).
+- Otherwise keep choice and write the WHOLE new draft of the same text the way they asked: keep what still holds word for word, never add a "lessons learned" list. changed false when what they said needs no change to it.
+- note: one or two lines to the person, in their language, saying what you changed (or why nothing).`
+
+// Steer changes a draft of places[at]'s text (before → after) the way said asks. When the person
+// wants it in another place, choice is that place's index and text is empty: draft it there.
+func Steer(ctx context.Context, ask *smallmodel.Asker, places []Place, at int, before, after, said string) (choice int, text, note string, changed bool, err error) {
+	var b strings.Builder
+	b.WriteString("Places:\n")
+	for i, p := range places {
+		fmt.Fprintf(&b, "%d. %s %q (%s): %s\n", i, p.Target, p.Name, p.Scope, Cut(oneLine(p.About), 200))
+	}
+	fmt.Fprintf(&b, "\nThe draft is in place %d. The text as it was:\n<<<\n%s\n>>>\n\nYour draft:\n<<<\n%s\n>>>\n\nThe person said: %s\n", at, before, after, Cut(said, MaxReport))
+	var out struct {
+		Choice     int
+		Changed    bool
+		Text, Note string
+	}
+	if err := ask.Ask(ctx, steerSystem, b.String(), steerSchema, &out); err != nil {
+		return at, "", "", false, err
+	}
+	note = Cut(oneLine(out.Note), 300)
+	if out.Choice != at && out.Choice >= 0 && out.Choice < len(places) {
+		return out.Choice, "", note, true, nil
+	}
+	text = strings.TrimSpace(out.Text)
+	if !out.Changed || text == "" || text == strings.TrimSpace(after) {
+		return at, after, note, false, nil
+	}
+	if places[at].Target == "skill" {
+		text = keepFrontmatter(before, text)
+	}
+	if len(text) > MaxSkill || len(text) > 2*len(before)+4000 {
+		return at, "", "", false, errors.New("the change came back far longer than the text, so it was left out")
+	}
+	return at, strings.TrimRight(text, "\n") + "\n", note, true, nil
+}

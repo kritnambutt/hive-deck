@@ -20,6 +20,7 @@ import { chatRows, countsLine, currentTurn, elapsed, lastTurn, latestTodos, offi
 import { drawChat, liveLine } from './view';
 import { pageCard } from './page-card';
 import { drawPlan } from './plan';
+import { learnCards } from './learn-card';
 
 /** How often the chat asks the office again while the session works, and while it doesn't. */
 const POLL_BUSY = 1_000;
@@ -83,7 +84,10 @@ export function openChat(net: Net, workerId: string, opts: ChatPaneOptions) {
   const live = h('div.hc-live-slot');
   /** The page its last turn made, under its answer. */
   const pageSlot = h('div.hc-page-slot');
-  const scroller = h('div.hc-scroll', {}, h('div.hc-col', {}, list, pageSlot, live));
+  const scroller = h('div.hc-scroll');
+  /** What Learning took from this chat, and the change it drafted to apply here. */
+  const learned = learnCards(net, workerId, scroller);
+  scroller.append(h('div.hc-col', {}, list, pageSlot, learned.el, live));
   /** Its plan (the stages of its workflow), under the header. */
   const planBar = h('div.hc-plan', { hidden: true });
   const waiting = h('div.hc-wait', { hidden: true });
@@ -375,6 +379,7 @@ export function openChat(net: Net, workerId: string, opts: ChatPaneOptions) {
       window.clearInterval(ticker);
       document.removeEventListener('visibilitychange', onVisible);
       offWorkers();
+      learned.close();
       if (field === ta) field = null;
       if (current?.modal === modal) current = null;
     },
