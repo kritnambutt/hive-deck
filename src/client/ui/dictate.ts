@@ -6,7 +6,7 @@
 import './dictate.css';
 import { h, onModalChange, toast } from './dom';
 import { chooseMic, chosenMic, mics, wave } from './micwave';
-import { earsReady, earsStatus, hearsThai, hearWithWhisper, languageNames, setThai, setTidy, thaiOn, tidyOn, warmEars, type EarsStatus } from './ears';
+import { earsReady, earsStatus, hearsThai, hearWithWhisper, languageNames, setThai, setTidy, thaiOn, tidyOn, warmEars, warmSoon, type EarsStatus } from './ears';
 import { openSetup } from './setup';
 import { checkOnDevice, listen, onDeviceReady, prepareOnDevice, PushToTalk, speechLang, speechSupport, spliceSpoken, type ListenHandlers, type Listening } from './speech';
 
@@ -342,6 +342,7 @@ export function dictation(target: DictateTarget, opts: { label?: string } = {}):
     talk.press();
   });
   button.addEventListener('lostpointercapture', lift);
+  button.addEventListener('pointerenter', () => warmSoon());
   button.addEventListener('mousedown', (e) => e.preventDefault());
   button.addEventListener('contextmenu', (e) => e.preventDefault());
   // Pressed from the keyboard (Enter or Space on it), there's no letting go to wait for: it turns on, or off.
@@ -406,6 +407,7 @@ export function dictateParts(field: HTMLTextAreaElement | HTMLInputElement): Dic
   });
   if (!d.button) return { field, controls: null };
   field.addEventListener('keydown', (e) => void d.key(e as KeyboardEvent));
+  field.addEventListener('focus', () => warmSoon());
   return {
     field: h('div.dictate-field.dictate-under', { class: field instanceof HTMLInputElement ? 'line' : '' }, field, d.live),
     controls: h('div.dictate-controls', {}, d.button, micMenu()),

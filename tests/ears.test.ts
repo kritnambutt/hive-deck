@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLOCK, Hearing, hearsThai, languageNames, Phrases, RATE, resample, wav } from '../src/client/ui/ears.js';
+import { BLOCK, dictionary, Hearing, hearsThai, languageNames, Phrases, RATE, resample, setDictionary, wav } from '../src/client/ui/ears.js';
 
 const quiet = () => new Float32Array(BLOCK).fill(0.001);
 const loud = () => Float32Array.from({ length: BLOCK }, (_, i) => 0.2 * Math.sin(i / 3));
@@ -88,4 +88,24 @@ test('Typhoon Whisper is offered only where the office listens for Thai', () => 
   assert.equal(hearsThai({ ...st, languages: ['th', 'en'] }), true);
   assert.equal(hearsThai({ ...st, languages: [] }), true, 'any language');
   assert.equal(hearsThai({ ...st, languages: ['ja', 'en'] }), false);
+});
+
+test('the dictionary keeps each word once, one a line or separated by commas', () => {
+  const store = new Map<string, string>();
+  const was = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) },
+  });
+  try {
+    assert.deepEqual(dictionary(), []);
+    setDictionary(' ทดสอบ\nHive   Deck, README.md\n\nทดสอบ');
+    assert.deepEqual(dictionary(), ['ทดสอบ', 'Hive Deck', 'README.md']);
+    setDictionary('  \n');
+    assert.deepEqual(dictionary(), []);
+    assert.equal(store.size, 0, 'an empty dictionary is forgotten');
+  } finally {
+    if (was) Object.defineProperty(globalThis, 'localStorage', was);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
 });
