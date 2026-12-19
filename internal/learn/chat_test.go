@@ -65,8 +65,8 @@ func TestMaybeMistakeHearsThaiAndEnglishCorrections(t *testing.T) {
 	}
 }
 
-func TestFromChatKeepsOnlyWhatTheModelCallsAMistake(t *testing.T) {
-	answer := map[string]any{"mistake": true, "lesson": "  Use a light theme on this project.  "}
+func TestFromChatKeepsMistakesPreferencesAndKnowhow(t *testing.T) {
+	answer := map[string]any{"kind": "mistake", "lesson": "  Use a light theme on this project.  ", "scope": "project"}
 	ask := &smallmodel.Asker{Run: func(system, input, schema string) ([]byte, error) {
 		if !strings.Contains(input, "I said no dark theme") || !strings.Contains(input, "pnpm build") {
 			t.Errorf("input: %s", input)
@@ -74,13 +74,28 @@ func TestFromChatKeepsOnlyWhatTheModelCallsAMistake(t *testing.T) {
 		return json.Marshal(answer)
 	}}
 	turn := Turn{Goal: "landing page", Asked: "Add a price table", Failed: []string{"Bash: pnpm build"}, Reply: "I said no dark theme"}
-	lesson, mistake, err := FromChat(context.Background(), ask, turn)
-	if err != nil || !mistake || lesson != "Use a light theme on this project." {
-		t.Fatalf("lesson %q, mistake %v, err %v", lesson, mistake, err)
+	l, ok, err := FromChat(context.Background(), ask, turn)
+	if err != nil || !ok || l.Lesson != "Use a light theme on this project." || l.Kind != "mistake" || l.Everywhere {
+		t.Fatalf("learned %+v, ok %v, err %v", l, ok, err)
 	}
-	answer = map[string]any{"mistake": false, "lesson": ""}
-	if _, mistake, _ := FromChat(context.Background(), ask, turn); mistake {
-		t.Fatal("not a mistake")
+	answer = map[string]any{"kind": "preference", "lesson": "Show a plan page for approval before building a web page.", "scope": "everywhere"}
+	if l, ok, _ := FromChat(context.Background(), ask, turn); !ok || !l.Everywhere || l.Kind != "preference" {
+		t.Fatalf("a preference for everywhere: %+v", l)
+	}
+	answer = map[string]any{"kind": "none", "lesson": "", "scope": "project"}
+	if _, ok, _ := FromChat(context.Background(), ask, turn); ok {
+		t.Fatal("nothing to keep")
+	}
+}
+
+func TestAFirstPromptCanSayHowThingsShouldAlwaysBeDone(t *testing.T) {
+	msgs := chatOf(convo.Message{Role: convo.You, Text: "ต่อไปทำเว็บให้ทำ plan มาให้ดูก่อนทุกครั้ง"})
+	turn, ok := TurnBefore(msgs, "ต่อไปทำเว็บให้ทำ plan มาให้ดูก่อนทุกครั้ง")
+	if !ok || turn.Asked != "" || !MaybeMistake(turn) || strings.Contains(turn.Report(), "Asked:") {
+		t.Fatalf("turn %+v, ok %v", turn, ok)
+	}
+	if _, ok := TurnBefore(chatOf(convo.Message{Role: convo.You, Text: "Make a page"}), "Make a page"); ok {
+		t.Fatal("a plain first prompt teaches nothing")
 	}
 }
 
@@ -89,10 +104,10 @@ func TestRulesWithPutsLessonsAfterTheRules(t *testing.T) {
 		t.Fatalf("no lessons: %q", got)
 	}
 	got := RulesWith("Be brief.", []string{"Run the build before saying done."})
-	if !strings.HasPrefix(got, "Be brief.\n\nMistakes made on this project before") || !strings.HasSuffix(got, "- Run the build before saying done.") {
+	if !strings.HasPrefix(got, "Be brief.\n\nLearned from earlier sessions") || !strings.HasSuffix(got, "- Run the build before saying done.") {
 		t.Fatalf("rules: %q", got)
 	}
-	if got := RulesWith("", []string{"x"}); !strings.HasPrefix(got, "Mistakes made") {
+	if got := RulesWith("", []string{"x"}); !strings.HasPrefix(got, "Learned from earlier sessions") {
 		t.Fatalf("lessons alone: %q", got)
 	}
 }

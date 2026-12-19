@@ -57,8 +57,37 @@ export interface LearnSkill {
   versions: SkillVersion[];
 }
 
+/**
+ * A change the office drafted from what it learned, waiting for someone to look at it: a rules file
+ * the learning loop keeps (rules), the project's own AGENTS.md, a skill's SKILL.md, or a workflow's
+ * guidance. before and after are the whole text, so the change can be shown line by line. Nothing is
+ * changed until it's applied, and an applied one can be undone.
+ */
+export interface LearnProposal {
+  id: string;
+  at: number;
+  target: 'rules' | 'agents-md' | 'skill' | 'workflow';
+  /** Whose it is: the machine's (every project) or this project's. */
+  scope: WorkflowScope;
+  /** The skill or workflow, or the file's name. */
+  name: string;
+  /** Why this change, in a line. */
+  why: string;
+  before: string;
+  after: string;
+  /** The lessons it came from. */
+  lessons: string[];
+  /** The cases it came from, so they aren't proposed from twice. */
+  cases: string[];
+  status: 'open' | 'applied' | 'dismissed' | 'undone';
+}
+
 export interface LearnState {
   cases: LearnCase[];
+  /** Lessons learned here that hold on every project, kept for the whole machine. */
+  everywhere: LearnCase[];
+  /** Changes drafted from the lessons, the newest first. */
+  proposals: LearnProposal[];
   /** The skills that can be revised: the machine's (with the built-in ones), then the floor's. */
   machine: LearnSkill[];
   floor: LearnSkill[];
@@ -69,7 +98,14 @@ export interface LearnState {
 export type LearnClientMsg =
   | { t: 'learn.get'; floor: string }
   | { t: 'learn.note'; floor: string; text: string; workflow?: string }
-  | { t: 'learn.dismiss'; floor: string; id: string }
+  /** Set a lesson aside; scope machine for one of the lessons that hold everywhere. */
+  | { t: 'learn.dismiss'; floor: string; id: string; scope?: WorkflowScope }
+  /** Draft a change from the lessons now. */
+  | { t: 'learn.propose'; floor: string }
+  /** Make a drafted change, set it aside, or put back what was there before it. */
+  | { t: 'learn.apply'; floor: string; id: string }
+  | { t: 'learn.reject'; floor: string; id: string }
+  | { t: 'learn.undo'; floor: string; id: string }
   /** trial: write it and make it live now, on trial. eval: write it, judge it on the cases, and make it live only if it's better. */
   | { t: 'learn.revise'; floor: string; scope: WorkflowScope; skill: string; mode: 'trial' | 'eval' }
   /** Make version n live (Keep a trial, take a candidate, or go back to an old one). */

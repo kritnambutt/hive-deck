@@ -45,6 +45,12 @@ func Open(dataDir string) *Cases {
 	return &Cases{file: filepath.Join(dataDir, "learn", "cases.json"), Now: time.Now}
 }
 
+// OpenEverywhere is the cases kept in the office's data folder whose lessons hold on every project
+// (a file of their own, as a floor started in the office's own folder shares that folder).
+func OpenEverywhere(dataDir string) *Cases {
+	return &Cases{file: filepath.Join(dataDir, "learn", "everywhere.json"), Now: time.Now}
+}
+
 func (c *Cases) read() []protocol.LearnCase {
 	var out []protocol.LearnCase
 	if b, err := os.ReadFile(c.file); err == nil {

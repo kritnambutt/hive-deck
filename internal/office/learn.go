@@ -58,7 +58,11 @@ func (o *Office) learnState(f *Floor) protocol.LearnState {
 	}
 	machine, _ := o.skillsOf(f, "machine")
 	floor, _ := o.skillsOf(f, "floor")
-	s := protocol.LearnState{Cases: cases, Machine: machine.List(), Floor: floor.List()}
+	everywhere := o.machineCases().List()
+	if len(everywhere) > 50 {
+		everywhere = everywhere[:50]
+	}
+	s := protocol.LearnState{Cases: cases, Everywhere: everywhere, Proposals: proposalsOf(f).List(), Machine: machine.List(), Floor: floor.List()}
 	if b, ok := learnBusy.Load(f.id); ok {
 		busy := b.(string)
 		s.Busy = &busy
@@ -172,9 +176,14 @@ func learnMsg(o *Office, c *Client, msg Msg) {
 			fail(err.Error())
 			return
 		}
+		go o.propose(f, false)
 	case "learn.dismiss":
 		id, _ := msg["id"].(string)
-		if ok, _ := casesOf(f).Update(id, func(k *protocol.LearnCase) { d := true; k.Dismissed = &d }); !ok {
+		cases := casesOf(f)
+		if msg["scope"] == "machine" {
+			cases = o.machineCases()
+		}
+		if ok, _ := cases.Update(id, func(k *protocol.LearnCase) { d := true; k.Dismissed = &d }); !ok {
 			fail("That mistake isn't kept any more.")
 			return
 		}

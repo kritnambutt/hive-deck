@@ -1,0 +1,60 @@
+package learn
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/kritnambutt/hive-deck/internal/protocol"
+	"github.com/kritnambutt/hive-deck/internal/smallmodel"
+)
+
+func TestProposalsKeepWhichCasesTheyCameFrom(t *testing.T) {
+	p := OpenProposals(t.TempDir())
+	a, b := protocol.LearnCase{Id: "a", Lesson: "x"}, protocol.LearnCase{Id: "b", Lesson: "y"}
+	x, err := p.Add(protocol.LearnProposal{Target: "rules", Scope: "floor", Name: RulesFile, Cases: []string{"a"}})
+	if err != nil || x.Status != "open" || x.Id == "" {
+		t.Fatalf("added %+v, %v", x, err)
+	}
+	if fresh := p.Fresh([]protocol.LearnCase{a, b}); len(fresh) != 1 || fresh[0].Id != "b" {
+		t.Fatalf("fresh: %v", fresh)
+	}
+	p.Update(x.Id, func(y *protocol.LearnProposal) { y.Status = "dismissed" })
+	if got, _ := p.Get(x.Id); got.Status != "dismissed" {
+		t.Fatalf("status: %+v", got)
+	}
+	if fresh := p.Fresh([]protocol.LearnCase{a}); len(fresh) != 0 {
+		t.Fatal("a set-aside change still covers its cases")
+	}
+}
+
+func TestDraftWritesTheWholeTextAndPickChoosesAPlace(t *testing.T) {
+	reply := map[string]any{}
+	ask := &smallmodel.Asker{Run: func(system, input, schema string) ([]byte, error) { return json.Marshal(reply) }}
+	cases := []protocol.LearnCase{{Id: "a", Lesson: "Run the tests before saying done."}}
+	places := []Place{{Target: "rules", Scope: "floor", Name: RulesFile}, {Target: "agents-md", Scope: "floor", Name: "AGENTS.md"}}
+
+	reply = map[string]any{"choice": 1, "why": "project checks"}
+	if got, why, ok, err := Pick(context.Background(), ask, cases, places); err != nil || !ok || got.Target != "agents-md" || why != "project checks" {
+		t.Fatalf("pick %+v %q %v %v", got, why, ok, err)
+	}
+	reply = map[string]any{"choice": -1, "why": ""}
+	if _, _, ok, _ := Pick(context.Background(), ask, cases, places); ok {
+		t.Fatal("nowhere")
+	}
+
+	reply = map[string]any{"changed": true, "text": "# App\n\nRun the tests before saying done.", "note": "tests"}
+	text, note, changed, err := Draft(context.Background(), ask, places[1], "# App\n", cases)
+	if err != nil || !changed || text != "# App\n\nRun the tests before saying done.\n" || note != "tests" {
+		t.Fatalf("draft %q %q %v %v", text, note, changed, err)
+	}
+	reply = map[string]any{"changed": true, "text": strings.Repeat("x", 9000), "note": ""}
+	if _, _, _, err := Draft(context.Background(), ask, places[1], "# App\n", cases); err == nil {
+		t.Fatal("a far longer text is refused")
+	}
+	reply = map[string]any{"changed": false, "text": "", "note": ""}
+	if _, _, changed, _ := Draft(context.Background(), ask, places[1], "# App\n", cases); changed {
+		t.Fatal("not changed")
+	}
+}

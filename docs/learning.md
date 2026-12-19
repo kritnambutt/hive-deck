@@ -1,20 +1,31 @@
-# Learning from mistakes
+# Learning
 
-The office keeps the mistakes a floor's sessions and runs make, by itself, so later ones don't repeat them, and can rewrite a skill from them. Open it in the harness's **Settings › Learning**.
+The office learns from your chats by itself: the mistakes its sessions make, how you want work done, and what each project needs. Every new session reads the lessons, and the office drafts changes to the rules, the project's AGENTS.md, skills and workflows that you look at line by line before anything changes. Open it in the harness's **Settings › Learning**.
 
 ## What's kept
 
-- **A chat that went wrong, by itself.** When your next message to a session reads as a correction (in Thai or English: "ไม่ใช่", "ไม่ตรง", "error", "ยังไม่ได้", "that's wrong", "I said…", "it still crashes"), the office looks at the exchange before it: what the session was asked, what it said back and which of its steps failed. A small model (`claude -p --model haiku`, no tools, no project files) decides whether your message shows a real mistake (an error, the wrong look or direction, something you had already said) or just a new request, and when it's a mistake writes the lesson in your language. It's kept at once, without asking, as **Learned from a chat**, and a note says what was learned. A lesson the floor already has isn't kept twice. Messages that read as a new request never reach the model.
+- **What a chat teaches, by itself.** When your next message to a session reads as a correction (in Thai or English: "ไม่ใช่", "ไม่ตรง", "error", "ยังไม่ได้", "that's wrong", "I said…", "it still crashes") or as a standing wish ("ต่อไป", "ทุกครั้ง", "ควร", "ให้ดูก่อน", "from now on", "always", "next time"), the office looks at the exchange before it: what the session was asked, what it said back and which of its steps failed. A first message with a standing wish counts too. A small model (`claude -p --model haiku`, no tools, no project files) decides what it teaches: a **mistake** (an error, the wrong look or direction, something you had already said), a **preference** (how you want work done, like "show me a plan page before building a web page"), **know-how** about the project (what it's for, its kinds of work, its tools and checks), or nothing (a new request). It writes the lesson in your language and says whether it holds for **this project** or **every project**. It's kept at once, without asking, and a note says what was learned. A lesson already kept isn't kept twice. Messages that read as a plain new request never reach the model.
 - **A checker's `FAIL`.** Each time a verifier in a [workflow](workflows.md) says `FAIL`, the office keeps its report, the goal and the workflow. When the run ends still failing, the case is marked **Run ended failing**.
 - **A note.** An admin can write a mistake down in a line (**Write it down**).
 
 Each case gets a one-line lesson at once: the first line of the report that says something. A small model (`claude -p --model haiku`, no tools, no project files) then writes a better one in the background, and it replaces the first if it comes back.
 
-Cases are kept per floor, in `<floor data>/learn/cases.json`, the newest 200. **Set aside** stops one from being used without deleting it.
+Cases are kept per floor, in `<floor data>/learn/cases.json`, the newest 200; lessons for every project in the office's `<data>/learn/everywhere.json`. Sessions outside any project (the no-project floor) learn the same way. **Set aside** stops one from being used without deleting it.
 
 ## Lessons in every session
 
-Every new session on the floor, whatever its agent (Claude Code, Codex, Antigravity and the rest), gets the floor's 8 newest lessons after the office's rules, under "Mistakes made on this project before". **Set aside** takes one out of them.
+Every new session, whatever its agent (Claude Code, Codex, Antigravity and the rest), gets the floor's 8 newest lessons and the 6 newest for every project after the office's rules, under "Learned from earlier sessions". **Set aside** takes one out of them.
+
+## Changes to look at
+
+Lessons in a session's rules are quick, but the lasting place for them is the text agents read for that kind of work. After each new lesson (or on **Draft a change from the lessons now**), the small model picks the one place the newest lessons belong and writes its whole new text:
+
+- **Rules** the office keeps for this project or every project: `custom/rules/learned.md` in the floor's or the office's data folder, beside your own rules files, so every session reads it.
+- **AGENTS.md** in the project's folder, which Claude Code, Codex and Antigravity read (about this project: what it is, its tools, test before done).
+- **A skill**, rewritten as a whole the way **Rewrite** does it.
+- **A workflow's guidance**, like the web workflow's steps (for example, a plan page for approval before building). A built-in workflow changed this way is saved as your own copy, for this project or for every project.
+
+Settings › Learning shows each one under **Changes to look at**: where it goes, why, the lessons it came from, and the change line by line (removed lines red, added ones green, unchanged stretches folded). Nothing is written until an admin presses **Apply**; **Set aside** drops it, and **Undo** on an applied one puts back what was there. When the place changed since the draft, Apply and Undo leave it alone and say so. The lessons a change came from aren't drafted from again, whether it was applied or set aside. A floor keeps its newest 30 in `<floor data>/learn/proposals.json`.
 
 ## Lessons in briefs
 

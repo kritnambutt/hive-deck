@@ -1157,6 +1157,30 @@ type LearnNoteMsg struct {
 }
 
 type LearnDismissMsg struct {
+	T     string         `json:"t"`
+	Floor string         `json:"floor"`
+	Id    string         `json:"id"`
+	Scope *WorkflowScope `json:"scope,omitzero"`
+}
+
+type LearnProposeMsg struct {
+	T     string `json:"t"`
+	Floor string `json:"floor"`
+}
+
+type LearnApplyMsg struct {
+	T     string `json:"t"`
+	Floor string `json:"floor"`
+	Id    string `json:"id"`
+}
+
+type LearnRejectMsg struct {
+	T     string `json:"t"`
+	Floor string `json:"floor"`
+	Id    string `json:"id"`
+}
+
+type LearnUndoMsg struct {
 	T     string `json:"t"`
 	Floor string `json:"floor"`
 	Id    string `json:"id"`
@@ -3837,6 +3861,26 @@ type LearnCase struct {
 	Dismissed *bool  `json:"dismissed,omitzero"`
 }
 
+// A change the office drafted from what it learned, waiting for someone to look at it: a rules file the learning loop keeps (rules), the project's own AGENTS.md, a skill's SKILL.md, or a workflow's guidance. before and after are the whole text, so the change can be shown line by line. Nothing is changed until it's applied, and an applied one can be undone.
+type LearnProposal struct {
+	Id     string  `json:"id"`
+	At     float64 `json:"at"`
+	Target string  `json:"target"`
+	// Whose it is: the machine's (every project) or this project's.
+	Scope WorkflowScope `json:"scope"`
+	// The skill or workflow, or the file's name.
+	Name string `json:"name"`
+	// Why this change, in a line.
+	Why    string `json:"why"`
+	Before string `json:"before"`
+	After  string `json:"after"`
+	// The lessons it came from.
+	Lessons []string `json:"lessons"`
+	// The cases it came from, so they aren't proposed from twice.
+	Cases  []string `json:"cases"`
+	Status string   `json:"status"`
+}
+
 // How a candidate did against the live version, judged on the floor's cases.
 type LearnEval struct {
 	At    float64 `json:"at"`
@@ -3871,6 +3915,10 @@ type LearnSkill struct {
 
 type LearnState struct {
 	Cases []LearnCase `json:"cases"`
+	// Lessons learned here that hold on every project, kept for the whole machine.
+	Everywhere []LearnCase `json:"everywhere"`
+	// Changes drafted from the lessons, the newest first.
+	Proposals []LearnProposal `json:"proposals"`
 	// The skills that can be revised: the machine's (with the built-in ones), then the floor's.
 	Machine []LearnSkill `json:"machine"`
 	Floor   []LearnSkill `json:"floor"`
@@ -4026,6 +4074,10 @@ var ClientMsgs = map[string]func() any{
 	"learn.get":             func() any { return new(LearnGetMsg) },
 	"learn.note":            func() any { return new(LearnNoteMsg) },
 	"learn.dismiss":         func() any { return new(LearnDismissMsg) },
+	"learn.propose":         func() any { return new(LearnProposeMsg) },
+	"learn.apply":           func() any { return new(LearnApplyMsg) },
+	"learn.reject":          func() any { return new(LearnRejectMsg) },
+	"learn.undo":            func() any { return new(LearnUndoMsg) },
 	"learn.revise":          func() any { return new(LearnReviseMsg) },
 	"learn.use":             func() any { return new(LearnUseMsg) },
 }

@@ -3675,6 +3675,89 @@
       },
       "id": {
        "type": "string"
+      },
+      "scope": {
+       "$ref": "#/definitions/WorkflowScope"
+      }
+     },
+     "required": [
+      "t",
+      "floor",
+      "id"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "t": {
+       "type": "string",
+       "const": "learn.propose"
+      },
+      "floor": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "t",
+      "floor"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "t": {
+       "type": "string",
+       "const": "learn.apply"
+      },
+      "floor": {
+       "type": "string"
+      },
+      "id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "t",
+      "floor",
+      "id"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "t": {
+       "type": "string",
+       "const": "learn.reject"
+      },
+      "floor": {
+       "type": "string"
+      },
+      "id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "t",
+      "floor",
+      "id"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "t": {
+       "type": "string",
+       "const": "learn.undo"
+      },
+      "floor": {
+       "type": "string"
+      },
+      "id": {
+       "type": "string"
       }
      },
      "required": [
@@ -3794,6 +3877,82 @@
    "additionalProperties": false,
    "description": "How a candidate did against the live version, judged on the floor's cases."
   },
+  "LearnProposal": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "at": {
+     "type": "number"
+    },
+    "target": {
+     "type": "string",
+     "enum": [
+      "rules",
+      "agents-md",
+      "skill",
+      "workflow"
+     ]
+    },
+    "scope": {
+     "$ref": "#/definitions/WorkflowScope",
+     "description": "Whose it is: the machine's (every project) or this project's."
+    },
+    "name": {
+     "type": "string",
+     "description": "The skill or workflow, or the file's name."
+    },
+    "why": {
+     "type": "string",
+     "description": "Why this change, in a line."
+    },
+    "before": {
+     "type": "string"
+    },
+    "after": {
+     "type": "string"
+    },
+    "lessons": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "The lessons it came from."
+    },
+    "cases": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "The cases it came from, so they aren't proposed from twice."
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "open",
+      "applied",
+      "dismissed",
+      "undone"
+     ]
+    }
+   },
+   "required": [
+    "id",
+    "at",
+    "target",
+    "scope",
+    "name",
+    "why",
+    "before",
+    "after",
+    "lessons",
+    "cases",
+    "status"
+   ],
+   "additionalProperties": false,
+   "description": "A change the office drafted from what it learned, waiting for someone to look at it: a rules file the learning loop keeps (rules), the project's own AGENTS.md, a skill's SKILL.md, or a workflow's guidance. before and after are the whole text, so the change can be shown line by line. Nothing is changed until it's applied, and an applied one can be undone."
+  },
   "LearnServerMsg": {
    "anyOf": [
     {
@@ -3882,6 +4041,20 @@
       "$ref": "#/definitions/LearnCase"
      }
     },
+    "everywhere": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/LearnCase"
+     },
+     "description": "Lessons learned here that hold on every project, kept for the whole machine."
+    },
+    "proposals": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/LearnProposal"
+     },
+     "description": "Changes drafted from the lessons, the newest first."
+    },
     "machine": {
      "type": "array",
      "items": {
@@ -3902,6 +4075,8 @@
    },
    "required": [
     "cases",
+    "everywhere",
+    "proposals",
     "machine",
     "floor"
    ],
