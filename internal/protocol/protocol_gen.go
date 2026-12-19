@@ -3791,7 +3791,7 @@ type ServerWorkflowDesignMsg struct {
 	Why      string   `json:"why"`
 }
 
-// A mistake the office keeps so it isn't made again: a checker's FAIL, a run that ended still failing, or a note someone wrote down. Its lesson goes into the briefs of later runs of the same workflow, and the cases are what a skill is rewritten from and judged against.
+// A mistake the office keeps so it isn't made again: a checker's FAIL, a run that ended still failing, a chat whose next message showed something went wrong (kept by itself), or a note someone wrote down. Its lesson goes into every new session on the project and the briefs of later runs of the same workflow, and the cases are what a skill is rewritten from and judged against.
 type LearnCase struct {
 	Id   string  `json:"id"`
 	At   float64 `json:"at"`
@@ -3799,7 +3799,7 @@ type LearnCase struct {
 	Goal string  `json:"goal"`
 	// The workflow the run came from, when it did.
 	Workflow *string `json:"workflow,omitzero"`
-	// Who it was: the checker that failed it, or who wrote the note.
+	// Who it was: the checker that failed it, the session whose chat it came from, or who wrote the note.
 	By string `json:"by"`
 	// What was said, cut short.
 	Report string `json:"report"`

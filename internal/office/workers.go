@@ -47,7 +47,10 @@ func (o *Office) openWorkers(f *Floor) {
 		Dir: f.dir, DataDir: f.def.dataDir(), AgentCmd: o.cfg.AgentCmd, AgentArgs: o.cfg.AgentArgs,
 		DefaultProvider: string(f.project.DefaultProvider), Events: floorEvents{o, f}, DshProfile: o.cfg.DshProfile,
 		HookURL: o.hookURL, Ledger: o.ledger, Guard: o.guardFor(f), Prompts: o.prompts, Gh: o.ghRunner(), RunAs: o.signins, SignedOut: o.signedOut, Wing: f.plan.wing, Full: o.machine.Full,
-		Customize:  func() custom.Set { return custom.Load(custom.Dir(o.cfg.DataDir), custom.Dir(f.def.dataDir())) },
+		Customize: func() custom.Set {
+			return o.withLessons(f, custom.Load(custom.Dir(o.cfg.DataDir), custom.Dir(f.def.dataDir())))
+		},
+		Observe:    o.observeForLearning(f),
 		CodeTools:  func() bool { return custom.CodeToolsOn(custom.Dir(o.cfg.DataDir), custom.Dir(f.def.dataDir())) },
 		Hands:      func() bool { return hands.Enabled(o.cfg.DataDir) },
 		Web:        func() bool { return webtools.Enabled(o.cfg.DataDir) },
