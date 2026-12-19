@@ -49,6 +49,10 @@ func loopBusy(w protocol.WorkerInfo) bool {
 // loopPulls sends each problem on f's open pull requests back to the worker that owns it. o.mu is
 // held; the prompts go out after it's let go.
 func (o *Office) loopPulls(f *Floor) {
+	// A worker whose terminal outlived the last office reports in before the floor's boards open.
+	if f.github == nil {
+		return
+	}
 	pulls := f.github.Pulls()
 	if pulls.Loading || pulls.Error != nil || len(pulls.Items) == 0 {
 		return
