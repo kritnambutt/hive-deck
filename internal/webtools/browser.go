@@ -329,7 +329,11 @@ var browserTools = []tool{
 const BrowserInstructions = " The browser_* tools drive a real browser that keeps the person's sign-ins: use it for pages fetch can't " +
 	"read (ones that need a sign-in or draw themselves with JavaScript), to search Google or YouTube like a person, and to find " +
 	"pictures and videos to download (browser_read with media: true). Act by the numbers browser_read gives, and read again after " +
-	"each step that changes the page. Before anything that sends, posts, buys, pays, deletes or accepts terms, stop and ask the person."
+	"each step that changes the page. The person watches this browser live beside your chat in Hive Deck, so check, test and debug " +
+	"web pages here (click through the flow you changed, reproduce the bug) rather than in a browser of your own, and when you " +
+	"finish changing a web page, open it here with browser_open on its local server (for plain files, start one such as " +
+	"python3 -m http.server) so they see the result. " +
+	"Before anything that sends, posts, buys, pays, deletes or accepts terms, stop and ask the person."
 
 // browserCommand is `office-web browser …`: the machine's office browser.
 func browserCommand(argv []string, dataDir string, stdout, stderr io.Writer) int {

@@ -8,6 +8,8 @@ export interface ChatMessage {
   tool?: string;
   at?: number;
   cut?: boolean;
+  /** How a step is getting on (internal/convo): its tool still running, done, failed, or cut short. */
+  state?: 'running' | 'done' | 'failed' | 'stopped';
 }
 
 export interface ChatPage {

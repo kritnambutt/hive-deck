@@ -36,6 +36,10 @@ export interface BrowserView {
   focus(): void;
   /** Stops the live picture (closes its connection). */
   close(): void;
+  /** Shows the tab a worker's browser tools use (its id), as soon as it has one: to watch it work. */
+  follow(owner: string): void;
+  /** Opens url in a new tab of yours and shows it (a page a session just made). */
+  open(url: string): void;
 }
 
 /** The live browser, to put in a window (openBrowser) or in the harness's right panel (panels.ts). */
@@ -69,6 +73,18 @@ export function browserView(tab = ''): BrowserView {
 
   // ---- What the server sends ------------------------------------------------------------------
   let active = '';
+  /** The worker whose tab to show once it's there, and a page to open once the browser is up. */
+  let following = '';
+  let toOpen = '';
+  let ready = false;
+  /** The tab showing is an empty one (the browser just started): a page goes in it, not a new one. */
+  let blank = false;
+  const openNow = () => {
+    if (!toOpen || !ready) return;
+    if (!blank) send({ t: 'new' });
+    send({ t: 'go', url: toOpen });
+    toOpen = '';
+  };
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data as string) as LiveMsg;
     switch (m.t) {
@@ -79,6 +95,15 @@ export function browserView(tab = ''): BrowserView {
       }
       case 'tabs': {
         active = m.active;
+        ready = true;
+        const showing = m.tabs.find((t) => t.id === m.active);
+        blank = !!showing && (showing.url === 'about:blank' || showing.url === '');
+        const theirs = following ? m.tabs.find((t) => t.owner === following) : undefined;
+        if (theirs) {
+          following = '';
+          if (theirs.id !== active) send({ t: 'tab', id: theirs.id });
+        }
+        openNow();
         const cur = m.tabs.find((t) => t.id === m.active);
         if (cur && document.activeElement !== address) address.value = cur.url === 'about:blank' ? '' : cur.url;
         tabs.replaceChildren(
@@ -152,7 +177,18 @@ export function browserView(tab = ''): BrowserView {
     e.preventDefault();
   });
 
-  return { el, focus: () => screen.focus(), close: () => ws.close() };
+  return {
+    el,
+    focus: () => screen.focus(),
+    close: () => ws.close(),
+    follow(owner) {
+      following = owner; // the list of tabs comes every second: the next one switches to it
+    },
+    open(url) {
+      toOpen = url;
+      openNow();
+    },
+  };
 }
 
 /** The browser in a window of its own. */

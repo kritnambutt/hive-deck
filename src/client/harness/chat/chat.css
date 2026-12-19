@@ -1,0 +1,92 @@
+/* A session open in the harness as a chat (chat/pane.ts, view.ts): a quiet column like Claude's
+   desktop app. What you said in a bubble on the right, its answers as plain text on the left, runs
+   of tool calls as one grey line each that opens out. */
+
+body.harness .backdrop.docked > .modal.hx-chat {
+  width: 100%; min-width: 0; height: 100%; max-height: none; padding: 0; border: 0; border-radius: 0;
+  box-shadow: none; animation: none; background: var(--bg); display: flex; flex-direction: column;
+}
+
+/* The top. */
+.hc-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 18px; border-bottom: 1px solid var(--line); }
+.hc-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.hc-title { margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hc-sub { font-size: 12px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hc-cost { font-size: 12px; color: var(--faint); white-space: nowrap; }
+body.harness .hc-head .btn { border: 0; background: none; color: var(--fg-2); padding: 4px 8px; }
+body.harness .hc-head .btn:hover { background: var(--hover); color: var(--fg); }
+
+/* The conversation, in a column down the middle. */
+.hc-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.hc-col { width: min(780px, 100%); margin: 0 auto; padding: 24px 24px 12px; }
+.hc-list { display: flex; flex-direction: column; gap: 14px; }
+.hc-you { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.hc-bubble { padding: 9px 14px; border-radius: 18px; background: var(--surface-2); color: var(--fg); font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hc-pending { opacity: .6; }
+.hc-at { font-size: 11px; color: var(--faint); padding-right: 6px; }
+.hc-agent { font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
+.hc-agent .md { font-size: 15px; }
+.hc-agent .md > :first-child { margin-top: 0; }
+.hc-agent .md > :last-child { margin-bottom: 0; }
+.hc-agent .md pre { max-width: 100%; overflow-x: auto; font-size: 12.5px; background: var(--surface-2); color: var(--fg); border-color: var(--line); }
+.hc-agent .md code { background: var(--surface-2); color: var(--fg); font-size: 13px; }
+.hc-agent .md pre code { background: none; }
+.hc-cut { margin: 4px 0 0; font-size: 12px; color: var(--faint); }
+.hc-img { font-style: italic; color: var(--fg-2); }
+.hc-note { align-self: center; margin: 0; padding: 2px 10px; border-radius: 10px; background: var(--surface-2); font-size: 12.5px; color: var(--fg-2); }
+.hc-empty, .hc-source { margin: 24px 8px; text-align: center; font-size: 13.5px; color: var(--faint); }
+.hc-source { margin: 0; font-size: 12.5px; }
+
+/* A run of tool calls: one line, folded, that opens to list them. */
+.hc-steps { font-size: 14px; color: var(--faint); }
+.hc-steps > summary { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; padding: 3px 8px 3px 4px; margin-left: -4px; border-radius: 7px; cursor: pointer; list-style: none; }
+.hc-steps > summary::-webkit-details-marker { display: none; }
+.hc-steps > summary::after { content: '›'; font-size: 15px; line-height: 1; transition: transform .12s; }
+.hc-steps[open] > summary::after { transform: rotate(90deg); }
+.hc-steps > summary:hover { background: var(--hover); color: var(--fg-2); }
+.hc-steps-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-steps-tally { flex: none; font-size: 12.5px; }
+.hc-steps.live .hc-steps-tally { color: var(--brand); }
+.hc-steps-list { list-style: none; margin: 4px 0 4px 10px; padding: 2px 0 2px 14px; border-left: 1px solid var(--line-2); display: flex; flex-direction: column; gap: 4px; }
+.hc-steps-list li { display: flex; align-items: baseline; gap: 7px; min-width: 0; font-size: 13px; color: var(--fg-2); }
+.hc-steps-list li b { flex: none; font-weight: 600; }
+.hc-steps-list li code { min-width: 0; font: 12px ui-monospace, 'SF Mono', Menlo, monospace; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-steps-list li.failed b, .hc-steps-list li.failed .hc-ico { color: var(--red); }
+.hc-steps-list li.stopped { opacity: .7; }
+
+/* The state icons: a spinner while running, ✓ done, ✕ failed, – stopped. */
+.hc-ico { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; align-self: center; }
+.hc-ico svg { width: 14px; height: 14px; stroke-width: 2; }
+.hc-ico[data-state='done'] { color: var(--green); }
+.hc-ico[data-state='failed'] { color: var(--red); }
+.hc-spin { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: var(--brand); animation: hc-spin .8s linear infinite; }
+@keyframes hc-spin { to { transform: rotate(360deg); } }
+
+/* What it's doing now, under the chat while it works. */
+.hc-live { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 13.5px; color: var(--fg-2); }
+.hc-live-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: linear-gradient(90deg, var(--fg-2) 40%, var(--faint) 50%, var(--fg-2) 60%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: hc-shine 2.4s linear infinite; }
+.hc-live-tally { flex: none; font-size: 12.5px; color: var(--faint); }
+.hc-watch { flex: none; padding: 2px 10px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface); color: var(--fg-2); font: inherit; font-size: 12.5px; cursor: pointer; }
+.hc-watch:hover { background: var(--hover); color: var(--fg); }
+@keyframes hc-shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+/* Waiting on you. */
+.hc-wait { display: flex; align-items: center; gap: 8px; width: min(780px, calc(100% - 48px)); margin: 0 auto 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--red) 35%, var(--line)); border-radius: 12px; background: var(--tint-red); font-size: 14px; }
+.hc-wait[hidden] { display: none; }
+.hc-wait-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+/* The box. */
+.hc-compose { width: min(780px, 100%); margin: 0 auto; padding: 0 24px 18px; }
+body.harness .hc-box .hc-text { min-height: 52px; padding: 14px 16px 4px; resize: none; }
+.hc-grow { flex: 1; }
+.hc-box .hx-c-bar > * { margin-left: 0; }
+.hc-stop { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--line-2); border-radius: 50%; background: var(--surface); color: var(--fg); cursor: pointer; }
+.hc-stop[hidden] { display: none; }
+.hc-stop svg { width: 14px; height: 14px; fill: currentColor; stroke: none; }
+.hc-stop:hover { background: var(--hover); }
+
+@media (prefers-reduced-motion: reduce) {
+  .hc-spin, .hc-live-what { animation: none; }
+  .hc-live-what { color: var(--fg-2); background: none; }
+}
+body.harness .hc-head .btn[hidden] { display: none; }

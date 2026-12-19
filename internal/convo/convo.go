@@ -57,7 +57,20 @@ type Message struct {
 	At int64 `json:"at,omitempty"`
 	// Cut says Text was cut short at MaxText.
 	Cut bool `json:"cut,omitempty"`
+	// State is how a step is getting on: Running, Done, Failed or Stopped ("" when the file
+	// doesn't say, as an older one doesn't).
+	State string `json:"state,omitempty"`
+	// call is the id its CLI gave the step's tool call, to find its result by.
+	call string
 }
+
+// States a step can be in.
+const (
+	Running = "running" // its tool hasn't answered yet
+	Done    = "done"
+	Failed  = "failed"  // its tool answered with an error
+	Stopped = "stopped" // it never answered: the turn was cut short, or a new prompt came first
+)
 
 // Chat is a worker's conversation, as the phone gets it.
 type Chat struct {
@@ -65,6 +78,16 @@ type Chat struct {
 	Messages []Message `json:"messages"`
 	// Mark changes when the conversation does, so the phone can ask again only when it has.
 	Mark string `json:"mark"`
+}
+
+// MarkOf is the Mark that Read would give file as it is now, without reading it: "" when it can't
+// be looked at. A chat on screen asks every second or so, and this answers most of those.
+func MarkOf(file string) string {
+	st, err := os.Stat(file)
+	if err != nil {
+		return ""
+	}
+	return mark(st.Size(), st.ModTime())
 }
 
 // Read reads the conversation in file, laid out as format.
@@ -87,6 +110,7 @@ func Read(file string, format Format) (Chat, error) {
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64<<10), 16<<20)
 	first := start > 0 // the first line read from the middle of the file is only part of one
+	results := map[string]string{}
 	for sc.Scan() {
 		if first {
 			first = false
@@ -98,14 +122,15 @@ func Read(file string, format Format) (Chat, error) {
 		}
 		switch format {
 		case Claude:
-			chat.Messages = append(chat.Messages, claudeLine(line)...)
+			chat.Messages = append(chat.Messages, claudeLine(line, results)...)
 		case Codex:
-			chat.Messages = append(chat.Messages, codexLine(line)...)
+			chat.Messages = append(chat.Messages, codexLine(line, results)...)
 		}
 	}
 	if format == Codex {
 		chat.Messages = codexPick(chat.Messages)
 	}
+	settle(chat.Messages, results)
 	chat.Messages = last(chat.Messages)
 	return chat, sc.Err()
 }
@@ -118,9 +143,42 @@ func FromLog(log []events.Event) Chat {
 	for _, e := range log {
 		prompts = prompts || e.Kind == events.Prompt
 	}
+	// The steps still waiting on their tool: by call id, and by tool for a CLI that gives no ids.
+	open := map[string]int{}
+	byTool := map[string][]int{}
+	end := func(state string) { // the turn is over: whatever hasn't answered won't now
+		for _, i := range open {
+			chat.Messages[i].State = state
+		}
+		for _, list := range byTool {
+			for _, i := range list {
+				chat.Messages[i].State = state
+			}
+		}
+		clear(open)
+		clear(byTool)
+	}
 	for _, e := range log {
 		var m Message
 		switch e.Kind {
+		case events.ToolEnd:
+			if e.Agent != "" {
+				continue
+			}
+			i, ok := open[e.Call]
+			if e.Call != "" && ok {
+				delete(open, e.Call)
+			} else if list := byTool[e.Tool]; e.Call == "" && len(list) > 0 {
+				i, ok = list[0], true
+				byTool[e.Tool] = list[1:]
+			}
+			if ok {
+				chat.Messages[i].State = Done
+				if e.OK != nil && !*e.OK {
+					chat.Messages[i].State = Failed
+				}
+			}
+			continue
 		case events.Prompt:
 			m = Message{Role: You, Text: e.Text}
 		case events.Ask, events.Hire:
@@ -132,17 +190,28 @@ func FromLog(log []events.Event) Chat {
 			if e.Agent != "" {
 				continue // one of its subagents'
 			}
-			m = Message{Role: Step, Tool: e.Tool, Text: summary(e.Tool, e.Args)}
+			m = Message{Role: Step, Tool: e.Tool, Text: summary(e.Tool, e.Args), State: Running}
+			if e.Call != "" {
+				open[e.Call] = len(chat.Messages)
+			} else {
+				byTool[e.Tool] = append(byTool[e.Tool], len(chat.Messages))
+			}
 		case events.Permission:
 			m = Message{Role: Note, Text: strings.TrimSpace("Wants permission: " + e.Tool + " " + summary(e.Tool, e.Args))}
 		case events.TurnEnd:
+			end(Done)
 			m = Message{Role: Note, Text: "Finished"}
 		case events.TurnFail, events.Error:
+			end(Stopped)
 			m = Message{Role: Note, Text: strings.TrimSpace("Stopped on an error: " + e.Text)}
 		case events.Interrupt:
+			end(Stopped)
 			m = Message{Role: Note, Text: "Interrupted"}
 		default:
 			continue
+		}
+		if m.Role == You {
+			end(Stopped) // a new prompt: the last turn is over
 		}
 		m.At = e.At
 		chat.Messages = append(chat.Messages, clip(m))
@@ -168,13 +237,18 @@ type claudeEntry struct {
 }
 
 type block struct {
-	Type  string          `json:"type"`
-	Text  string          `json:"text"`
-	Name  string          `json:"name"`
-	Input json.RawMessage `json:"input"`
+	Type      string          `json:"type"`
+	Text      string          `json:"text"`
+	Name      string          `json:"name"`
+	Input     json.RawMessage `json:"input"`
+	ID        string          `json:"id"`
+	ToolUseID string          `json:"tool_use_id"`
+	IsError   bool            `json:"is_error"`
 }
 
-func claudeLine(line []byte) []Message {
+// claudeLine is the messages in one line of a Claude Code transcript; the results of tool calls it
+// holds go in results, by call.
+func claudeLine(line []byte, results map[string]string) []Message {
 	var e claudeEntry
 	if json.Unmarshal(line, &e) != nil || e.IsMeta || e.IsSidechain || (e.Type != "user" && e.Type != "assistant") {
 		return nil
@@ -201,7 +275,12 @@ func claudeLine(line []byte) []Message {
 				out = append(out, clip(Message{Role: Agent, Text: t, At: at}))
 			}
 		case b.Type == "tool_use":
-			out = append(out, clip(Message{Role: Step, Tool: b.Name, Text: summary(b.Name, b.Input), At: at}))
+			out = append(out, clip(Message{Role: Step, Tool: b.Name, Text: summary(b.Name, b.Input), At: at, call: b.ID}))
+		case b.Type == "tool_result" && b.ToolUseID != "":
+			results[b.ToolUseID] = Done
+			if b.IsError {
+				results[b.ToolUseID] = Failed
+			}
 		}
 	}
 	return out
@@ -229,6 +308,8 @@ type codexEntry struct {
 		Role      string `json:"role"`
 		Message   string `json:"message"`
 		Name      string `json:"name"`
+		CallID    string `json:"call_id"`
+		ExitCode  *int   `json:"exit_code"`
 		Arguments string `json:"arguments"`
 		Input     string `json:"input"`
 		Content   []struct {
@@ -245,7 +326,9 @@ type codexEntry struct {
 // item is marked with a Tool of "item" until codexPick sorts them out.
 const codexItem = "\x00item"
 
-func codexLine(line []byte) []Message {
+// codexLine is the messages in one line of a Codex rollout; the results of tool calls it holds go
+// in results, by call.
+func codexLine(line []byte, results map[string]string) []Message {
 	var e codexEntry
 	if json.Unmarshal(line, &e) != nil {
 		return nil
@@ -286,9 +369,18 @@ func codexLine(line []byte) []Message {
 		if p.Type == "custom_tool_call" {
 			args, _ = json.Marshal(map[string]string{"input": p.Input})
 		}
-		return []Message{clip(Message{Role: Step, Tool: p.Name, Text: summary(p.Name, args), At: at})}
+		return []Message{clip(Message{Role: Step, Tool: p.Name, Text: summary(p.Name, args), At: at, call: p.CallID})}
 	case e.Type == "response_item" && p.Type == "local_shell_call":
-		return []Message{clip(Message{Role: Step, Tool: "shell", Text: summary("shell", p.Action), At: at})}
+		return []Message{clip(Message{Role: Step, Tool: "shell", Text: summary("shell", p.Action), At: at, call: p.CallID})}
+	case e.Type == "response_item" && (p.Type == "function_call_output" || p.Type == "custom_tool_call_output") && p.CallID != "":
+		if results[p.CallID] != Failed {
+			results[p.CallID] = Done
+		}
+	case e.Type == "event_msg" && p.Type == "exec_command_end" && p.CallID != "":
+		results[p.CallID] = Done
+		if p.ExitCode != nil && *p.ExitCode != 0 {
+			results[p.CallID] = Failed
+		}
 	}
 	return nil
 }
@@ -309,6 +401,32 @@ func codexPick(all []Message) []Message {
 		out = append(out, m)
 	}
 	return out
+}
+
+// settle gives each step that has a call id its state: its result's, or Running while it has none.
+// A step that never answered before the next prompt was cut short (Stopped); one followed by
+// something it said has finished, though its file doesn't say so.
+func settle(ms []Message, results map[string]string) {
+	for i := range ms {
+		if ms[i].Role != Step || ms[i].call == "" {
+			continue
+		}
+		if st, ok := results[ms[i].call]; ok {
+			ms[i].State = st
+			continue
+		}
+		ms[i].State = Running
+		for _, later := range ms[i+1:] {
+			if later.Role == You {
+				ms[i].State = Stopped
+				break
+			}
+			if later.Role == Agent {
+				ms[i].State = Done
+				break
+			}
+		}
+	}
 }
 
 // --- What a tool was given ------------------------------------------------------------------------
