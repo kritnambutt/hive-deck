@@ -7,6 +7,7 @@ package office
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 
@@ -17,8 +18,12 @@ import (
 	"github.com/kritnambutt/hive-deck/internal/protocol"
 )
 
-// MaxSessionLessons is how many lessons go into a new session's rules.
-const MaxSessionLessons = 8
+// MaxSessionLessons is how many of a floor's lessons go into a new session's rules, and
+// MaxEverywhereLessons how many of the ones that hold on every project.
+const (
+	MaxSessionLessons    = 8
+	MaxEverywhereLessons = 6
+)
 
 // chatLearning is a worker's chat being looked at, so a quick second reply waits its turn.
 var chatLearning sync.Map
@@ -58,20 +63,33 @@ func (o *Office) learnFromChat(f *Floor, worker, reply string) {
 	if !ok || !learn.MaybeMistake(turn) {
 		return
 	}
-	lesson, mistake, err := learn.FromChat(context.Background(), askerOf(o), turn)
-	cases := casesOf(f)
-	if err != nil || !mistake || cases.Has(lesson) {
+	l, ok, err := learn.FromChat(context.Background(), askerOf(o), turn)
+	if err != nil || !ok || casesOf(f).Has(l.Lesson) || o.machineCases().Has(l.Lesson) {
 		return
 	}
-	if _, err := cases.Add(protocol.LearnCase{Kind: "chat", Goal: turn.Goal, By: info.Name, Report: turn.Report(), Lesson: lesson}); err != nil {
+	cases, where := casesOf(f), ""
+	if l.Everywhere {
+		cases, where = o.machineCases(), " (for every project)"
+	}
+	k, err := cases.Add(protocol.LearnCase{Kind: "chat", Goal: turn.Goal, By: info.Name, Report: turn.Report(), Lesson: l.Lesson, Session: &worker})
+	if err != nil {
 		return
 	}
 	o.learnChanged(f)
-	o.learnToast(f, "Learned from "+info.Name+"'s chat: "+lesson, "info")
+	o.learnToast(f, "Learned from "+info.Name+"'s chat"+where+": "+l.Lesson, "info")
+	// Drafted at once from this lesson, so the chat it came from can show the change to apply there.
+	o.proposeFrom(f, []protocol.LearnCase{k}, l.Everywhere, draftFor{session: worker})
 }
 
-// withLessons is a floor's customization with its lessons added to the rules.
+// withLessons is a floor's customization with its lessons, and the ones that hold everywhere, added
+// to the rules.
 func (o *Office) withLessons(f *Floor, set custom.Set) custom.Set {
-	set.Rules = learn.RulesWith(set.Rules, casesOf(f).Lessons("", MaxSessionLessons))
+	lessons := casesOf(f).Lessons("", MaxSessionLessons)
+	for _, l := range o.machineCases().Lessons("", MaxEverywhereLessons) {
+		if !slices.Contains(lessons, l) {
+			lessons = append(lessons, l)
+		}
+	}
+	set.Rules = learn.RulesWith(set.Rules, lessons)
 	return set
 }

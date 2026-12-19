@@ -1157,6 +1157,37 @@ type LearnNoteMsg struct {
 }
 
 type LearnDismissMsg struct {
+	T     string         `json:"t"`
+	Floor string         `json:"floor"`
+	Id    string         `json:"id"`
+	Scope *WorkflowScope `json:"scope,omitzero"`
+}
+
+type LearnProposeMsg struct {
+	T     string `json:"t"`
+	Floor string `json:"floor"`
+}
+
+type LearnTalkMsg struct {
+	T     string  `json:"t"`
+	Floor string  `json:"floor"`
+	Text  string  `json:"text"`
+	Id    *string `json:"id,omitzero"`
+}
+
+type LearnApplyMsg struct {
+	T     string `json:"t"`
+	Floor string `json:"floor"`
+	Id    string `json:"id"`
+}
+
+type LearnRejectMsg struct {
+	T     string `json:"t"`
+	Floor string `json:"floor"`
+	Id    string `json:"id"`
+}
+
+type LearnUndoMsg struct {
 	T     string `json:"t"`
 	Floor string `json:"floor"`
 	Id    string `json:"id"`
@@ -3833,8 +3864,43 @@ type LearnCase struct {
 	// What was said, cut short.
 	Report string `json:"report"`
 	// One line to remember, written when the case came in.
-	Lesson    string `json:"lesson"`
-	Dismissed *bool  `json:"dismissed,omitzero"`
+	Lesson string `json:"lesson"`
+	// The session (worker id) whose chat it came from, so that chat can show what it learned.
+	Session   *string `json:"session,omitzero"`
+	Dismissed *bool   `json:"dismissed,omitzero"`
+}
+
+// A line of talking to Learning: what you told it, or what it answered.
+type LearnTalk struct {
+	From string  `json:"from"`
+	Text string  `json:"text"`
+	At   float64 `json:"at"`
+	// The drafted change it's about, if it's about one.
+	Proposal *string `json:"proposal,omitzero"`
+}
+
+// A change the office drafted from what it learned, waiting for someone to look at it: a rules file the learning loop keeps (rules), the project's own AGENTS.md, a skill's SKILL.md, or a workflow's guidance. before and after are the whole text, so the change can be shown line by line. Nothing is changed until it's applied, and an applied one can be undone.
+type LearnProposal struct {
+	Id     string  `json:"id"`
+	At     float64 `json:"at"`
+	Target string  `json:"target"`
+	// Whose it is: the machine's (every project) or this project's.
+	Scope WorkflowScope `json:"scope"`
+	// The skill or workflow, or the file's name.
+	Name string `json:"name"`
+	// Why this change, in a line.
+	Why    string `json:"why"`
+	Before string `json:"before"`
+	After  string `json:"after"`
+	// The lessons it came from.
+	Lessons []string `json:"lessons"`
+	// The cases it came from, so they aren't proposed from twice.
+	Cases []string `json:"cases"`
+	// The session (worker id) whose chat it came from: that chat shows it, to apply there.
+	Session *string `json:"session,omitzero"`
+	// What was said about it since: your asks to change it, and what was changed.
+	Talk   []LearnTalk `json:"talk,omitzero"`
+	Status string      `json:"status"`
 }
 
 // How a candidate did against the live version, judged on the floor's cases.
@@ -3871,6 +3937,12 @@ type LearnSkill struct {
 
 type LearnState struct {
 	Cases []LearnCase `json:"cases"`
+	// Lessons learned here that hold on every project, kept for the whole machine.
+	Everywhere []LearnCase `json:"everywhere"`
+	// Changes drafted from the lessons, the newest first.
+	Proposals []LearnProposal `json:"proposals"`
+	// What was said to Learning in Settings lately, and its answers, the oldest first.
+	Talk []LearnTalk `json:"talk"`
 	// The skills that can be revised: the machine's (with the built-in ones), then the floor's.
 	Machine []LearnSkill `json:"machine"`
 	Floor   []LearnSkill `json:"floor"`
@@ -4026,6 +4098,11 @@ var ClientMsgs = map[string]func() any{
 	"learn.get":             func() any { return new(LearnGetMsg) },
 	"learn.note":            func() any { return new(LearnNoteMsg) },
 	"learn.dismiss":         func() any { return new(LearnDismissMsg) },
+	"learn.propose":         func() any { return new(LearnProposeMsg) },
+	"learn.talk":            func() any { return new(LearnTalkMsg) },
+	"learn.apply":           func() any { return new(LearnApplyMsg) },
+	"learn.reject":          func() any { return new(LearnRejectMsg) },
+	"learn.undo":            func() any { return new(LearnUndoMsg) },
 	"learn.revise":          func() any { return new(LearnReviseMsg) },
 	"learn.use":             func() any { return new(LearnUseMsg) },
 }

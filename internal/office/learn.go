@@ -58,7 +58,11 @@ func (o *Office) learnState(f *Floor) protocol.LearnState {
 	}
 	machine, _ := o.skillsOf(f, "machine")
 	floor, _ := o.skillsOf(f, "floor")
-	s := protocol.LearnState{Cases: cases, Machine: machine.List(), Floor: floor.List()}
+	everywhere := o.machineCases().List()
+	if len(everywhere) > 50 {
+		everywhere = everywhere[:50]
+	}
+	s := protocol.LearnState{Cases: cases, Everywhere: everywhere, Proposals: proposalsOf(f).List(), Talk: talkOf(f).lines(), Machine: machine.List(), Floor: floor.List()}
 	if b, ok := learnBusy.Load(f.id); ok {
 		busy := b.(string)
 		s.Busy = &busy
@@ -172,9 +176,14 @@ func learnMsg(o *Office, c *Client, msg Msg) {
 			fail(err.Error())
 			return
 		}
+		go o.propose(f, false)
 	case "learn.dismiss":
 		id, _ := msg["id"].(string)
-		if ok, _ := casesOf(f).Update(id, func(k *protocol.LearnCase) { d := true; k.Dismissed = &d }); !ok {
+		cases := casesOf(f)
+		if msg["scope"] == "machine" {
+			cases = o.machineCases()
+		}
+		if ok, _ := cases.Update(id, func(k *protocol.LearnCase) { d := true; k.Dismissed = &d }); !ok {
 			fail("That mistake isn't kept any more.")
 			return
 		}
@@ -206,12 +215,16 @@ func learnMsg(o *Office, c *Client, msg Msg) {
 			fail("No mistakes are kept on this floor yet, so there's nothing to rewrite it from.")
 			return
 		}
-		if _, busy := learnBusy.LoadOrStore(f.id, "Rewriting "+name); busy {
-			fail("The office is already rewriting a skill on this floor.")
-			return
-		}
-		o.learnChangedLocked(f)
-		go o.revise(f, sk, name, live, mode, c.peer.Name, cases)
+		by := c.peer.Name
+		go func() {
+			// Waits for a draft in progress to finish first.
+			if !o.claimLearning(f, "Rewriting "+name) {
+				o.learnToast(f, "The office is still busy with this project's learning. Try again in a minute.", "warn")
+				return
+			}
+			o.learnChanged(f)
+			o.revise(f, sk, name, live, mode, by, cases)
+		}()
 		return
 	default:
 		return

@@ -152,3 +152,14 @@ body.harness .hc-other-text, body.harness .hc-wait-reply { flex: 1; min-width: 0
 
 /* The model and effort chip in the box. */
 .hc-box .mp { margin-left: 4px; }
+
+/* What Learning took from this chat (learn-card.ts). */
+.hc-learn-slot:empty { display: none; }
+.hc-learn-slot { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+.hc-learn { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface); }
+.hc-learn-head { font-size: 12px; font-weight: 600; color: var(--accent, var(--fg-2)); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px; }
+.hc-learn-said { margin: 0; font-size: 14px; line-height: 1.5; }
+.hc-learn-note { margin: 4px 0 0; color: var(--fg-2); font-size: 13px; }
+.hc-learn-list { list-style: none; margin: 0; padding: 0; }
+.hc-learn-list > li { display: flex; flex-direction: column; gap: 4px; }
+.hc-learn-list > li > span { color: var(--fg-2); font-size: 12.5px; }
