@@ -18,6 +18,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kritnambutt/hive-deck/internal/voice"
 )
 
 // fake is a need that's met once it's installed.
@@ -271,5 +273,42 @@ func TestEveryNeedIsWholeAndInAFeature(t *testing.T) {
 				t.Errorf("%q waits on %q, which isn't a need", n.ID, a)
 			}
 		}
+	}
+}
+
+func TestTyphoonWhisperDownloadsOnceThenConverts(t *testing.T) {
+	asked := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked[r.URL.Path]++
+		_, _ = w.Write([]byte("{}")) // not a model: the conversion fails
+	}))
+	defer srv.Close()
+	saved := voice.ThaiSources
+	t.Cleanup(func() { voice.ThaiSources = saved })
+	voice.ThaiSources = nil
+	for _, f := range saved {
+		voice.ThaiSources = append(voice.ThaiSources, voice.ThaiSource{Name: f.Name, URL: srv.URL + "/" + f.Name})
+	}
+	ears := voice.New(t.TempDir())
+	e := &Env{Client: srv.Client(), Ears: ears}
+	if found := checkThaiWhisper(e); found.OK {
+		t.Fatal("found Typhoon Whisper before Setup")
+	}
+	for try := 0; try < 2; try++ {
+		if err := installThaiWhisper(context.Background(), e, &Job{}); err == nil || !strings.Contains(err.Error(), "converting Typhoon Whisper") {
+			t.Fatalf("try %d: %v", try, err)
+		}
+	}
+	// What it downloaded stays for the next try, which doesn't download it again.
+	for _, f := range saved {
+		if asked["/"+f.Name] != 1 {
+			t.Errorf("downloaded %s %d times", f.Name, asked["/"+f.Name])
+		}
+		if _, err := os.Stat(filepath.Join(ears.ThaiSourceDir(), f.Name)); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(ears.Dir, voice.ThaiModel)); err == nil {
+		t.Error("left a model behind from a failed conversion")
 	}
 }

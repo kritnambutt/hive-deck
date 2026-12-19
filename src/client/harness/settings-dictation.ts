@@ -3,7 +3,7 @@
 
 import { h } from '../ui/dom';
 import { chooseMic, chosenMic, mics, type Mic } from '../ui/micwave';
-import { earsStatus, languageNames, setTidy, tidyOn, type EarsStatus } from '../ui/ears';
+import { earsStatus, hearsThai, languageNames, setThai, setTidy, thaiOn, tidyOn, type EarsStatus } from '../ui/ears';
 import { speechSupport } from '../ui/speech';
 import { dictationLanguage, languages, setLanguage, type Language } from '../ui/dictate';
 import { dropdown } from './choice';
@@ -39,7 +39,26 @@ export function dictationPane(repaint: () => void, toSetup: () => void): (HTMLEl
     ears && !ears.ready
       ? h('div.hx-set-actions.hx-set-start', {}, h('span.hx-set-note', {}, `To detect the language by itself, set up Whisper on this computer.${ears.error ? ` ${ears.error}` : ''}`), h('button.btn', { type: 'button', onclick: toSetup }, 'Set up'))
       : null,
+    ...(ears?.ready && ears.thai && hearsThai(ears) ? thaiRows(ears, repaint, toSetup) : []),
     ...(ears?.ready && ears.tidy ? tidyRows(ears, repaint, toSetup) : []),
+  ];
+}
+
+/** Typhoon Whisper for the Thai phrases, on this computer (internal/voice/thai.go). */
+function thaiRows(ears: EarsStatus, repaint: () => void, toSetup: () => void): HTMLElement[] {
+  const thai = ears.thai!;
+  const ready = !!thai.model;
+  const box = h('input', { type: 'checkbox', checked: thaiOn() && ready, disabled: !ready, 'aria-label': 'Hear Thai with Typhoon Whisper' }) as HTMLInputElement;
+  box.addEventListener('change', () => {
+    setThai(box.checked);
+    repaint();
+  });
+  return [
+    h('h3', {}, 'Thai'),
+    h('label.hx-set-start', {}, box, ' Hear Thai with Typhoon Whisper'),
+    ready
+      ? h('p.hx-set-note', {}, thai.error ?? 'Whisper trained further on Thai by SCB 10X, which gets more Thai words right. Whisper still tells the language, and hears the English phrases: Typhoon Whisper writes English words in Thai letters. About 2 GB of memory while you dictate.')
+      : h('div.hx-set-actions.hx-set-start', {}, h('span.hx-set-note', {}, 'Hears Thai words better. Setup downloads it (1.6 GB) and makes it into a model Whisper can load.'), h('button.btn', { type: 'button', onclick: toSetup }, 'Set up')),
   ];
 }
 

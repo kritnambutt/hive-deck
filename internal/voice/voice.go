@@ -13,8 +13,6 @@ package voice
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -69,6 +67,8 @@ type Status struct {
 	Languages []string `json:"languages,omitempty"`
 	// Tidy is the step that fixes misheard words (tidy.go).
 	Tidy TidyStatus `json:"tidy"`
+	// Thai is Typhoon Whisper, which hears Thai better (thai.go).
+	Thai ThaiStatus `json:"thai"`
 }
 
 // Heard is one phrase as text.
@@ -80,6 +80,18 @@ type Heard struct {
 	Heard string `json:"heard,omitempty"`
 	// TidyError is why the tidying step couldn't fix it, when it was asked to.
 	TidyError string `json:"tidyError,omitempty"`
+	// Model is "typhoon" when Typhoon Whisper heard it (thai.go), "" for Whisper.
+	Model string `json:"model,omitempty"`
+	// ThaiError is why Typhoon Whisper couldn't hear it, when Whisper did instead.
+	ThaiError string `json:"thaiError,omitempty"`
+}
+
+// Options are the steps a phrase may take besides Whisper.
+type Options struct {
+	// Thai sends the Thai phrases to Typhoon Whisper, when Setup has made it (thai.go).
+	Thai bool
+	// Tidy has the small model fix the words Whisper misheard (tidy.go).
+	Tidy bool
 }
 
 // Ears runs whisper-server for the office.
@@ -95,15 +107,11 @@ type Ears struct {
 	// Spoken is the languages this computer is set up for (langs.go); the Mac's settings when nil.
 	Spoken func() []string
 
-	mu       sync.Mutex
-	lastErr  string
-	cmd      *exec.Cmd
-	base     string // http://127.0.0.1:port/secret: every path the server answers is under it
-	exited   chan struct{}
-	idle     *time.Timer
-	starting chan struct{}
+	mu       sync.Mutex // guards langs
 	langs    []string
 	langsSet bool
+	main     whisperProc // the speech model's whisper-server
+	thai     whisperProc // Typhoon Whisper's, for Thai (thai.go)
 	tidy     tidier
 }
 
@@ -179,137 +187,35 @@ func (e *Ears) model() string {
 
 // Status is where the ears are now.
 func (e *Ears) Status() Status {
-	tidy := e.TidyStatus()
+	tidy, thai := e.TidyStatus(), e.ThaiStatus()
+	running, lastErr := e.main.state()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	s := Status{Server: e.server(), Model: e.model(), Running: e.cmd != nil, Error: e.lastErr, Languages: e.languages(), Tidy: tidy}
+	s := Status{Server: e.server(), Model: e.model(), Running: running, Error: lastErr, Languages: e.languages(), Tidy: tidy, Thai: thai}
 	s.Ready = s.Server != "" && s.Model != ""
 	return s
 }
 
-// start brings the server up (once), and waits until it has loaded the model.
+// start brings the speech model's server up (once), and waits until it has loaded the model.
 func (e *Ears) start(ctx context.Context) (string, error) {
-	e.mu.Lock()
-	if e.cmd != nil && e.starting == nil {
-		base := e.base
-		e.touch()
-		e.mu.Unlock()
-		return base, nil
-	}
-	if wait := e.starting; wait != nil {
-		e.mu.Unlock()
-		select {
-		case <-wait:
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
-		return e.start(ctx)
-	}
-	server, model := e.server(), e.model()
-	if server == "" {
-		e.mu.Unlock()
-		return "", errors.New("whisper-server isn't installed: install Whisper in Settings › Setup, then try again")
-	}
-	if model == "" {
-		e.mu.Unlock()
-		return "", errors.New("the speech model isn't downloaded yet")
-	}
-	port, err := freePort()
-	if err != nil {
-		e.mu.Unlock()
-		return "", err
-	}
-	secret := make([]byte, 16)
-	_, _ = rand.Read(secret)
-	path := "/" + hex.EncodeToString(secret)
-	cmd := exec.Command(server, "-m", model, "--host", "127.0.0.1", "--port", strconv.Itoa(port), "-l", "auto", "--request-path", path, "-nt")
-	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
-	if err := cmd.Start(); err != nil {
-		e.mu.Unlock()
-		return "", fmt.Errorf("couldn't start whisper-server: %w", err)
-	}
-	exited := make(chan struct{})
-	ready := make(chan struct{})
-	root := "http://127.0.0.1:" + strconv.Itoa(port) + path
-	e.cmd, e.base, e.exited, e.starting = cmd, root, exited, ready
-	e.mu.Unlock()
-	go func() {
-		_ = cmd.Wait()
-		close(exited)
+	return e.main.start(ctx, e.client(), func() (string, string, string, error) {
 		e.mu.Lock()
-		if e.cmd == cmd {
-			e.cmd = nil
-		}
+		server, model := e.server(), e.model()
 		e.mu.Unlock()
-	}()
-
-	err = e.waitUp(ctx, root, exited)
-	e.mu.Lock()
-	e.starting = nil
-	close(ready)
-	if err != nil {
-		e.lastErr = err.Error()
-		e.stopLocked()
-		e.mu.Unlock()
-		return "", err
-	}
-	e.lastErr = ""
-	e.touch()
-	base := e.base
-	e.mu.Unlock()
-	return base, nil
-}
-
-// waitUp waits for the server to answer, which it does once the model is loaded.
-func (e *Ears) waitUp(ctx context.Context, root string, exited <-chan struct{}) error {
-	deadline := time.Now().Add(90 * time.Second)
-	for time.Now().Before(deadline) {
-		select {
-		case <-exited:
-			return errors.New("whisper-server stopped as it started: check the model file")
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(250 * time.Millisecond):
+		if server == "" {
+			return "", "", "", errors.New("whisper-server isn't installed: install Whisper in Settings › Setup, then try again")
 		}
-		req, _ := http.NewRequestWithContext(ctx, "GET", root+"/health", nil)
-		if resp, err := e.client().Do(req); err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == 200 {
-				return nil
-			}
+		if model == "" {
+			return "", "", "", errors.New("the speech model isn't downloaded yet")
 		}
-	}
-	return errors.New("whisper-server took too long to load the model")
-}
-
-// touch puts off the idle stop; e.mu is held.
-func (e *Ears) touch() {
-	if e.idle != nil {
-		e.idle.Stop()
-	}
-	e.idle = time.AfterFunc(IdleAfter, func() {
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		e.stopLocked()
+		return server, model, "auto", nil
 	})
-}
-
-func (e *Ears) stopLocked() {
-	if e.idle != nil {
-		e.idle.Stop()
-		e.idle = nil
-	}
-	if e.cmd != nil && e.cmd.Process != nil {
-		_ = e.cmd.Process.Kill()
-	}
-	e.cmd = nil
 }
 
 // Close stops the servers, as the office closes.
 func (e *Ears) Close() {
-	e.mu.Lock()
-	e.stopLocked()
-	e.mu.Unlock()
+	e.main.stop()
+	e.thai.stop()
 	e.tidy.mu.Lock()
 	e.stopTidyLocked()
 	e.tidy.mu.Unlock()
@@ -330,10 +236,11 @@ func (e *Ears) Warm() {
 // Hear turns one phrase (a WAV) into text, in one of the languages it listens for: when Whisper
 // guesses another, it hears the phrase again in the likeliest of those. before is what was said
 // just ahead of it, which helps Whisper with a short phrase ("" for none). With tidy, the small
-// model then fixes the words Whisper misheard (tidy.go).
-func (e *Ears) Hear(ctx context.Context, wav []byte, before string, tidy bool) (Heard, error) {
-	out, err := e.hear(ctx, wav, before)
-	if err != nil || !tidy || out.Text == "" {
+// model then fixes the words Whisper misheard (tidy.go); with Thai, Typhoon Whisper hears the
+// Thai phrases (thai.go).
+func (e *Ears) Hear(ctx context.Context, wav []byte, before string, opt Options) (Heard, error) {
+	out, err := e.hear(ctx, wav, before, opt.Thai)
+	if err != nil || !opt.Tidy || out.Text == "" {
 		return out, err
 	}
 	fixed, terr := e.Tidy(ctx, out.Text)
@@ -346,18 +253,27 @@ func (e *Ears) Hear(ctx context.Context, wav []byte, before string, tidy bool) (
 	return out, nil
 }
 
-func (e *Ears) hear(ctx context.Context, wav []byte, before string) (Heard, error) {
+func (e *Ears) hear(ctx context.Context, wav []byte, before string, thai bool) (Heard, error) {
 	if len(wav) < 44 || string(wav[:4]) != "RIFF" || string(wav[8:12]) != "WAVE" {
 		return Heard{}, errors.New("that isn't a WAV")
-	}
-	base, err := e.start(ctx)
-	if err != nil {
-		return Heard{}, err
 	}
 	e.mu.Lock()
 	langs := e.languages()
 	e.mu.Unlock()
 	before = lastRunes(Clean(before), maxBefore)
+	thai = e.useThai(thai, langs)
+	if thai && len(langs) == 1 {
+		if out, err := e.hearThai(ctx, wav, before); err == nil {
+			return out, nil
+		}
+	}
+	base, err := e.start(ctx)
+	if err != nil {
+		return Heard{}, err
+	}
+	if thai {
+		return e.hearWithThai(ctx, base, wav, before, langs)
+	}
 	if len(langs) == 1 {
 		out, err := e.infer(ctx, base, wav, phrasing{lang: langs[0], before: before})
 		out.Text = Clean(out.Text)
@@ -375,6 +291,34 @@ func (e *Ears) hear(ctx context.Context, wav []byte, before string) (Heard, erro
 		}
 	}
 	out.Text = Clean(out.Text)
+	return out, nil
+}
+
+// hearWithThai asks Whisper only which language a phrase is in, which costs it one pass over the
+// sound and no writing, then has Typhoon Whisper hear it when it's Thai and Whisper when it isn't.
+// When Typhoon Whisper fails, Whisper hears it in Thai after all.
+func (e *Ears) hearWithThai(ctx context.Context, base string, wav []byte, before string, langs []string) (Heard, error) {
+	probs, err := e.likelihoods(ctx, base, wav)
+	if err != nil {
+		return Heard{}, err
+	}
+	lang := likeliest(langs, probs)
+	var thaiErr string
+	if lang == "th" {
+		out, err := e.hearThai(ctx, wav, before)
+		if err == nil {
+			return out, nil
+		}
+		thaiErr = err.Error()
+	}
+	if lang == "" {
+		lang = "auto"
+	}
+	out, err := e.infer(ctx, base, wav, phrasing{lang: lang, before: before, noProbs: true})
+	if err != nil {
+		return Heard{}, err
+	}
+	out.Text, out.ThaiError = Clean(out.Text), thaiErr
 	return out, nil
 }
 
@@ -422,6 +366,7 @@ type phrasing struct {
 	before  string // what was said just ahead of it
 	noProbs bool   // skip the likelihood of every language
 	detect  bool   // only tell the language
+	bare    bool   // no prompt of the language's own, only what came before
 }
 
 // infer asks whisper-server for one phrase.
@@ -448,7 +393,11 @@ func (e *Ears) post(ctx context.Context, base string, wav []byte, p phrasing, in
 	_ = mw.WriteField("response_format", "verbose_json")
 	_ = mw.WriteField("temperature", "0")
 	_ = mw.WriteField("language", p.lang)
-	_ = mw.WriteField("prompt", strings.TrimSpace(prompts[p.lang]+" "+p.before))
+	prompt := p.before
+	if !p.bare {
+		prompt = prompts[p.lang] + " " + p.before
+	}
+	_ = mw.WriteField("prompt", strings.TrimSpace(prompt))
 	_ = mw.WriteField("no_language_probabilities", strconv.FormatBool(p.noProbs))
 	_ = mw.WriteField("detect_language", strconv.FormatBool(p.detect))
 	_ = mw.Close()

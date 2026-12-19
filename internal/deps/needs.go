@@ -51,6 +51,12 @@ func All() []Need {
 			Check: checkModel, Install: installModel,
 		},
 		{
+			ID: "thai-whisper", Title: "Typhoon Whisper (Thai)", Feature: ForDictation, Kind: KindModel, Optional: true, After: []string{"whisper-server"},
+			Why:   "SCB 10X's Whisper trained further on Thai (MIT), which hears Thai words better. Downloaded once and made into a model Whisper can load; only Thai phrases go to it, as it writes English words in Thai letters. Takes about 2 GB of memory while you dictate.",
+			Size:  "1.6 GB",
+			Check: checkThaiWhisper, Install: installThaiWhisper,
+		},
+		{
 			ID: "llama-server", Title: "llama.cpp", Feature: ForDictation, Kind: KindTool, Optional: true, After: []string{"homebrew"},
 			Why:   "Runs the small model that fixes words Whisper misheard, on this computer. Only for the 🎤 ⌄ menu's Fix misheard words.",
 			Size:  "about 30 MB, with Homebrew",
@@ -229,6 +235,42 @@ func installModel(ctx context.Context, e *Env, j *Job) error {
 	}
 	j.Step("Downloading " + voice.Model)
 	return e.Download(ctx, j, voice.ModelURL, filepath.Join(e.Ears.Dir, voice.Model), "")
+}
+
+func checkThaiWhisper(e *Env) Found {
+	if e.Ears == nil {
+		return Found{Note: "This office keeps no data"}
+	}
+	if st := e.Ears.ThaiStatus(); st.Model != "" {
+		return Found{OK: true, Where: st.Model}
+	}
+	return Found{Note: "Not set up"}
+}
+
+// installThaiWhisper downloads Typhoon Whisper in Hugging Face's form and makes it into a
+// whisper.cpp model (voice.ConvertHF), then deletes what it downloaded. A stopped download picks
+// up where it left off.
+func installThaiWhisper(ctx context.Context, e *Env, j *Job) error {
+	if e.Ears == nil {
+		return errors.New("this office keeps no data to put it in")
+	}
+	src := e.Ears.ThaiSourceDir()
+	for _, f := range voice.ThaiSources {
+		dest := filepath.Join(src, f.Name)
+		if st, err := os.Stat(dest); err == nil && st.Size() > 0 {
+			continue
+		}
+		j.Step("Downloading Typhoon Whisper's " + f.Name)
+		if err := e.Download(ctx, j, f.URL, dest, f.Sum); err != nil {
+			return err
+		}
+	}
+	j.Step("Making it into a model Whisper can load")
+	if err := voice.ConvertHF(src, filepath.Join(e.Ears.Dir, voice.ThaiModel)); err != nil {
+		return fmt.Errorf("converting Typhoon Whisper: %w", err)
+	}
+	j.Log("Deleting the downloaded files, now that the model is made")
+	return os.RemoveAll(src)
 }
 
 func checkLlama(e *Env) Found {

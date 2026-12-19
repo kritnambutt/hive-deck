@@ -6,7 +6,7 @@
 import './dictate.css';
 import { h, onModalChange, toast } from './dom';
 import { chooseMic, chosenMic, mics, wave } from './micwave';
-import { earsReady, earsStatus, hearWithWhisper, languageNames, setTidy, tidyOn, warmEars, type EarsStatus } from './ears';
+import { earsReady, earsStatus, hearsThai, hearWithWhisper, languageNames, setThai, setTidy, thaiOn, tidyOn, warmEars, type EarsStatus } from './ears';
 import { openSetup } from './setup';
 import { checkOnDevice, listen, onDeviceReady, prepareOnDevice, PushToTalk, speechLang, speechSupport, spliceSpoken, type ListenHandlers, type Listening } from './speech';
 
@@ -83,6 +83,16 @@ function micMenu(): HTMLElement {
   const earsText = h('span', {});
   const earsBtn = h('button.btn.dictate-ears-setup', { type: 'button' }, 'Set up') as HTMLButtonElement;
   const earsLine = h('div.dictate-ears', {}, earsText, earsBtn);
+  const thaiBox = h('input', { type: 'checkbox' }) as HTMLInputElement;
+  const thaiText = h('span', {});
+  const thaiBtn = h('button.btn.dictate-ears-setup', { type: 'button' }, 'Set up') as HTMLButtonElement;
+  const thaiLine = h(
+    'div.dictate-ears.dictate-tidy',
+    {},
+    h('label.dictate-check', { title: 'Typhoon Whisper, trained further on Thai, hears the Thai phrases; Whisper still hears the English ones.' }, thaiBox, 'Typhoon Whisper for Thai'),
+    thaiText,
+    thaiBtn,
+  );
   const tidyBox = h('input', { type: 'checkbox' }) as HTMLInputElement;
   const tidyText = h('span', {});
   const tidyBtn = h('button.btn.dictate-ears-setup', { type: 'button' }, 'Set up') as HTMLButtonElement;
@@ -99,6 +109,7 @@ function micMenu(): HTMLElement {
     h('label', {}, 'Microphone', micSelect),
     langLabel,
     earsLine,
+    thaiLine,
     tidyLine,
     note,
   );
@@ -114,7 +125,14 @@ function micMenu(): HTMLElement {
     const spoken = languageNames(st.languages);
     if (st.ready) earsText.textContent = spoken ? `Language: ${spoken}, told apart by itself, with Whisper on this computer.` : 'Language: detected by itself, with Whisper on this computer.';
     else earsText.textContent = `To detect the language by itself, set up Whisper on this computer.${st.error ? ` ${st.error}` : ''}`;
-    // Fixing misheard words comes after Whisper, so it shows once Whisper is there.
+    // Typhoon Whisper and fixing misheard words come after Whisper, so they show once it's there.
+    const thai = st.thai;
+    thaiLine.classList.toggle('hidden', !st.ready || !thai || !hearsThai(st));
+    thaiBox.checked = thaiOn() && !!thai?.model;
+    thaiBox.disabled = !thai?.model;
+    thaiBtn.classList.toggle('hidden', !!thai?.model);
+    if (!thai?.model) thaiText.textContent = 'Hears Thai words better. Setup downloads it (1.6 GB).';
+    else thaiText.textContent = thai.error ? thai.error : 'On this computer; about 2 GB of memory while you dictate.';
     const tidy = st.tidy;
     tidyLine.classList.toggle('hidden', !st.ready || !tidy);
     tidyBox.checked = tidyOn();
@@ -123,6 +141,14 @@ function micMenu(): HTMLElement {
     if (!tidy?.ready) tidyText.textContent = 'Needs llama.cpp and the Typhoon model (2.5 GB), on this computer.';
     else tidyText.textContent = tidy.error ? tidy.error : 'With Typhoon 2.5 on this computer; about 3 GB of memory while you dictate.';
   };
+  thaiBox.addEventListener('change', () => {
+    setThai(thaiBox.checked);
+    if (thaiBox.checked) warmEars();
+  });
+  thaiBtn.addEventListener('click', () => {
+    close();
+    openSetup('Dictation');
+  });
   tidyBox.addEventListener('change', () => {
     setTidy(tidyBox.checked);
     if (tidyBox.checked) warmEars();
