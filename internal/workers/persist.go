@@ -58,7 +58,7 @@ func (m *Manager) persist() {
 			kv{"kind", in.Kind}, kv{"provider", in.Provider}, kv{"model", in.Model}, kv{"effort", in.Effort},
 			kv{"deskId", in.DeskId}, kv{"name", in.Name}, kv{"color", in.Color}, kv{"createdBy", in.CreatedBy},
 			kv{"createdAt", in.CreatedAt}, kv{"prompt", in.Prompt}, kv{"worktree", in.Worktree}, kv{"repos", in.Repos},
-			kv{"title", in.Title}, kv{"sessionId", in.SessionId}, kv{"activity", in.Activity}, kv{"task", in.Task},
+			kv{"title", in.Title}, kv{"label", in.Label}, kv{"archived", in.Archived}, kv{"sessionId", in.SessionId}, kv{"activity", in.Activity}, kv{"task", in.Task},
 			kv{"pr", in.Pr}, kv{"pastPrs", in.PastPrs}, kv{"meeting", in.Meeting}, kv{"workedMs", workedTotal(in, now)})
 		keys := make([]string, 0, len(w.extra))
 		for k := range w.extra {
@@ -209,6 +209,8 @@ func (m *Manager) restore() {
 			get(s, "repos", &info.Repos)
 		}
 		getPtr(s, "title", &info.Title)
+		getPtr(s, "label", &info.Label)
+		getPtr(s, "archived", &info.Archived)
 		getPtr(s, "sessionId", &info.SessionId)
 		getPtr(s, "activity", &info.Activity)
 		var task protocol.WorkerTask

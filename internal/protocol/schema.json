@@ -10331,6 +10331,48 @@
      "properties": {
       "t": {
        "type": "string",
+       "const": "worker.rename"
+      },
+      "workerId": {
+       "type": "string"
+      },
+      "label": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "t",
+      "workerId",
+      "label"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "t": {
+       "type": "string",
+       "const": "worker.archive"
+      },
+      "workerId": {
+       "type": "string"
+      },
+      "archived": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "t",
+      "workerId",
+      "archived"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "t": {
+       "type": "string",
        "const": "worker.worktree"
       },
       "workerId": {
@@ -10651,6 +10693,14 @@
     },
     "title": {
      "type": "string"
+    },
+    "label": {
+     "type": "string",
+     "description": "The name someone gave the session ('worker.rename'), shown in place of its task's name."
+    },
+    "archived": {
+     "type": "boolean",
+     "description": "Put away from the session list ('worker.archive'): its program is stopped and its session kept, so opening it wakes it."
     },
     "sessionId": {
      "type": "string"

@@ -7,6 +7,11 @@ export function isAsleep(status: WorkerStatus): boolean {
   return status === 'exited' || status === 'offline';
 }
 
+/** What a session is called: the name someone gave it, else its task's, else its terminal's title. */
+export function sessionName(w: WorkerInfo): string | undefined {
+  return w.label ?? w.task?.name ?? w.title;
+}
+
 /** In the middle of a turn: booting, working, or waiting on an answer. */
 export function isBusy(status: WorkerStatus): boolean {
   return status === 'starting' || status === 'working' || status === 'needs_input';
