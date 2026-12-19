@@ -92,6 +92,8 @@ type Options struct {
 	Thai bool
 	// Tidy has the small model fix the words Whisper misheard (tidy.go).
 	Tidy bool
+	// Words are ones to get right (the person's dictionary: words.go), which go with every phrase.
+	Words []string
 }
 
 // Ears runs whisper-server for the office.
@@ -239,7 +241,7 @@ func (e *Ears) Warm() {
 // model then fixes the words Whisper misheard (tidy.go); with Thai, Typhoon Whisper hears the
 // Thai phrases (thai.go).
 func (e *Ears) Hear(ctx context.Context, wav []byte, before string, opt Options) (Heard, error) {
-	out, err := e.hear(ctx, wav, before, opt.Thai)
+	out, err := e.hear(ctx, wav, before, opt)
 	if err != nil || !opt.Tidy || out.Text == "" {
 		return out, err
 	}
@@ -253,15 +255,16 @@ func (e *Ears) Hear(ctx context.Context, wav []byte, before string, opt Options)
 	return out, nil
 }
 
-func (e *Ears) hear(ctx context.Context, wav []byte, before string, thai bool) (Heard, error) {
+func (e *Ears) hear(ctx context.Context, wav []byte, before string, opt Options) (Heard, error) {
 	if len(wav) < 44 || string(wav[:4]) != "RIFF" || string(wav[8:12]) != "WAVE" {
 		return Heard{}, errors.New("that isn't a WAV")
 	}
 	e.mu.Lock()
 	langs := e.languages()
 	e.mu.Unlock()
-	before = lastRunes(Clean(before), maxBefore)
-	thai = e.useThai(thai, langs)
+	// The person's words go ahead of what was said before, so Whisper knows how they're written.
+	before = strings.TrimSpace(vocabulary(opt.Words) + " " + lastRunes(Clean(before), maxBefore))
+	thai := e.useThai(opt.Thai, langs)
 	if thai && len(langs) == 1 {
 		if out, err := e.hearThai(ctx, wav, before); err == nil {
 			return out, nil

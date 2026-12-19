@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLOCK, Hearing, hearsThai, languageNames, Phrases, RATE, resample, wav } from '../src/client/ui/ears.js';
+import { addWord, BLOCK, DICTIONARY_MAX, dictionary, Hearing, hearsThai, languageNames, Phrases, RATE, removeWord, resample, WORD_MAX, wav } from '../src/client/ui/ears.js';
 
 const quiet = () => new Float32Array(BLOCK).fill(0.001);
 const loud = () => Float32Array.from({ length: BLOCK }, (_, i) => 0.2 * Math.sin(i / 3));
@@ -88,4 +88,32 @@ test('Typhoon Whisper is offered only where the office listens for Thai', () => 
   assert.equal(hearsThai({ ...st, languages: ['th', 'en'] }), true);
   assert.equal(hearsThai({ ...st, languages: [] }), true, 'any language');
   assert.equal(hearsThai({ ...st, languages: ['ja', 'en'] }), false);
+});
+
+test('the dictionary adds a word at a time, newest first, each once, and takes one out', () => {
+  const store = new Map<string, string>();
+  const was = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) },
+  });
+  try {
+    assert.deepEqual(dictionary(), []);
+    assert.equal(addWord('  '), 'empty');
+    assert.equal(addWord(' ทดสอบ '), 'added');
+    assert.equal(addWord('Hive   Deck'), 'added');
+    assert.equal(addWord('hive deck'), 'have');
+    assert.equal(addWord('ก'.repeat(WORD_MAX + 1)), 'long');
+    assert.deepEqual(dictionary(), ['Hive Deck', 'ทดสอบ']);
+    removeWord('Hive Deck');
+    assert.deepEqual(dictionary(), ['ทดสอบ']);
+    for (let i = 1; i < DICTIONARY_MAX; i++) assert.equal(addWord(`w${i}`), 'added');
+    assert.equal(addWord('one more'), 'full');
+    for (const w of dictionary()) removeWord(w);
+    assert.deepEqual(dictionary(), []);
+    assert.equal(store.size, 0, 'an empty dictionary is forgotten');
+  } finally {
+    if (was) Object.defineProperty(globalThis, 'localStorage', was);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
 });

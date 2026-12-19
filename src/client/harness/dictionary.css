@@ -1,0 +1,15 @@
+/* Settings › Dictation › Dictionary (settings-dictionary.ts): add a word, then a list you can search
+   and remove words from. */
+
+.hx-dict-add, .hx-dict-head { display: flex; align-items: center; gap: 8px; }
+.hx-dict-add .hx-dict-word { flex: 1; min-width: 0; height: 32px; padding: 0 10px; font-size: 13px; }
+.hx-dict-head { justify-content: space-between; margin-top: 4px; }
+.hx-dict-count { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.hx-dict-head .hx-dict-search { width: 200px; height: 30px; padding: 0 10px; font-size: 13px; }
+.hx-dict-list { list-style: none; margin: 0; padding: 4px; max-height: 240px; overflow-y: auto; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); }
+.hx-dict-item { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; border-radius: 6px; font-size: 13.5px; }
+.hx-dict-item:hover { background: var(--hover); }
+.hx-dict-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hx-dict-remove { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--faint); font-size: 12px; cursor: pointer; }
+.hx-dict-remove:hover { background: var(--active); color: var(--fg); }
+.hx-dict-empty { padding: 18px 10px; text-align: center; font-size: 13px; color: var(--faint); }

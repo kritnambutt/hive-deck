@@ -107,6 +107,56 @@ export async function earsStatus(): Promise<EarsStatus | undefined> {
   }
 }
 
+const WORDS_KEY = 'hive-deck.dictation.words';
+
+/** The person's dictionary: words and phrases dictation should get right, newest first. */
+export function dictionary(): string[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(WORDS_KEY) ?? '[]') as unknown;
+    return Array.isArray(list) ? list.filter((w): w is string => typeof w === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** How many words the dictionary holds, and how long each can be (letters, after tidying the spaces). */
+export const DICTIONARY_MAX = 100;
+export const WORD_MAX = 50;
+
+function keep(words: string[]) {
+  try {
+    if (words.length) localStorage.setItem(WORDS_KEY, JSON.stringify(words));
+    else localStorage.removeItem(WORDS_KEY);
+  } catch {
+    // It holds for this page only.
+  }
+}
+
+/** A word as the dictionary keeps it: trimmed, one space between words, composed (NFC). */
+export function tidyWord(word: string): string {
+  return word.normalize('NFC').trim().replace(/\s+/g, ' ');
+}
+
+/**
+ * Adds a word or phrase to the top of the dictionary (the newest go to Whisper first): 'added', or
+ * why not.
+ */
+export function addWord(word: string): 'added' | 'empty' | 'long' | 'have' | 'full' {
+  const w = tidyWord(word);
+  if (!w) return 'empty';
+  if ([...w].length > WORD_MAX) return 'long';
+  const words = dictionary();
+  if (words.some((x) => x.toLowerCase() === w.toLowerCase())) return 'have';
+  if (words.length >= DICTIONARY_MAX) return 'full';
+  keep([w, ...words]);
+  return 'added';
+}
+
+/** Takes a word out of the dictionary. */
+export function removeWord(word: string) {
+  keep(dictionary().filter((x) => x !== word));
+}
+
 /** The steps a phrase takes besides Whisper, as the office's query: Typhoon Whisper, fixing words. */
 function steps(q = new URLSearchParams()): URLSearchParams {
   if (thaiing()) q.set('thai', '1');
@@ -120,6 +170,19 @@ export function warmEars() {
   void fetch(`/api/voice/warm${q.size ? `?${q}` : ''}`, { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
 }
 
+let warmedAt = 0;
+
+/**
+ * Gets the models loading as you get ready to talk (into a prompt box, onto the 🎤), so the first
+ * phrase doesn't wait on them, as ChatGPT readies its microphone and connection: once a minute at
+ * most, and only where Whisper is set up.
+ */
+export function warmSoon(now = Date.now()) {
+  if (!earsReady() || now - warmedAt < 60_000) return;
+  warmedAt = now;
+  warmEars();
+}
+
 /** The rate Whisper hears at, and the length of one block the pause finder looks at (20 ms). */
 export const RATE = 16000;
 export const BLOCK = 320;
@@ -128,8 +191,8 @@ export const BLOCK = 320;
 const LOUD = 0.0116;
 /** This many loud blocks in a row start a phrase (80 ms). */
 const START_BLOCKS = 4;
-/** This many quiet blocks end one (700 ms: a pause between sentences, not between words). */
-const END_BLOCKS = 35;
+/** This many quiet blocks end one (500 ms: a pause between sentences, not between words; ChatGPT waits as long). */
+const END_BLOCKS = 25;
 /** Kept from before it started, so the first sound isn't cut (300 ms). */
 const BEFORE_BLOCKS = 15;
 /** A phrase is cut here even if you keep talking (29 s, under Whisper's 30). */
@@ -249,6 +312,8 @@ const hearFromOffice: Hear = async (clip, before) => {
   try {
     const q = new URLSearchParams();
     if (before) q.set('before', before.slice(-BEFORE));
+    const words = dictionary();
+    if (words.length) q.set('words', words.join('\n'));
     steps(q);
     const r = await fetch(`/api/voice/hear${q.size ? `?${q}` : ''}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'audio/wav' }, body: clip as BodyInit });
     const body = (await r.json()) as { text?: string; error?: string; heard?: string; tidyError?: string };

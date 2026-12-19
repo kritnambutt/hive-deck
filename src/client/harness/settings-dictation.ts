@@ -7,6 +7,7 @@ import { earsStatus, hearsThai, languageNames, setThai, setTidy, thaiOn, tidyOn,
 import { speechSupport } from '../ui/speech';
 import { dictationLanguage, languages, setLanguage, type Language } from '../ui/dictate';
 import { dropdown } from './choice';
+import { dictionaryRows } from './settings-dictionary';
 
 /** What it has read so far: undefined until asked, then kept until Settings closes. */
 let read: { mics?: Mic[]; ears?: EarsStatus | null } = {};
@@ -39,6 +40,7 @@ export function dictationPane(repaint: () => void, toSetup: () => void): (HTMLEl
     ears && !ears.ready
       ? h('div.hx-set-actions.hx-set-start', {}, h('span.hx-set-note', {}, `To detect the language by itself, set up Whisper on this computer.${ears.error ? ` ${ears.error}` : ''}`), h('button.btn', { type: 'button', onclick: toSetup }, 'Set up'))
       : null,
+    ...(ears?.ready ? dictionaryRows() : []),
     ...(ears?.ready && ears.thai && hearsThai(ears) ? thaiRows(ears, repaint, toSetup) : []),
     ...(ears?.ready && ears.tidy ? tidyRows(ears, repaint, toSetup) : []),
   ];

@@ -11,7 +11,7 @@ import (
 //
 //	GET  /api/voice/status   whether it can hear (Settings › Setup installs what it needs: routes_deps.go)
 //	POST /api/voice/warm     starts whisper-server ahead of the first phrase (?thai=1: Typhoon Whisper's too, ?tidy=1: llama-server too)
-//	POST /api/voice/hear     one phrase, as a 16 kHz mono WAV, back as text (?before= what was just said, ?thai=1 for Typhoon Whisper on Thai, ?tidy=1 to fix misheard words)
+//	POST /api/voice/hear     one phrase, as a 16 kHz mono WAV, back as text (?before= what was just said, ?thai=1 for Typhoon Whisper on Thai, ?tidy=1 to fix misheard words, ?words= the dictionary, a word a line)
 var voiceRoute = Route{Prefix: "/api/voice/", Handle: func(o *Office, r *Request) {
 	if o.Voice == nil {
 		Send(r.W, 404, map[string]string{"error": "This office has no ears"})
@@ -36,7 +36,7 @@ var voiceRoute = Route{Prefix: "/api/voice/", Handle: func(o *Office, r *Request
 			return
 		}
 		q := r.R.URL.Query()
-		heard, err := o.Voice.Hear(r.R.Context(), wav, q.Get("before"), voice.Options{Thai: q.Get("thai") == "1", Tidy: q.Get("tidy") == "1"})
+		heard, err := o.Voice.Hear(r.R.Context(), wav, q.Get("before"), voice.Options{Thai: q.Get("thai") == "1", Tidy: q.Get("tidy") == "1", Words: voice.ParseWords(q.Get("words"))})
 		if err != nil {
 			Send(r.W, 503, map[string]string{"error": err.Error()})
 			return
