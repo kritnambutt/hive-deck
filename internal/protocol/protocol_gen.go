@@ -231,6 +231,19 @@ type WorkerPromptMsg struct {
 	Issue    *float64 `json:"issue,omitzero"`
 }
 
+type WorkerAnswerMsg struct {
+	T        string `json:"t"`
+	WorkerId string `json:"workerId"`
+	Answer   string `json:"answer"`
+}
+
+type WorkerConfigureMsg struct {
+	T        string  `json:"t"`
+	WorkerId string  `json:"workerId"`
+	Model    *string `json:"model,omitzero"`
+	Effort   *string `json:"effort,omitzero"`
+}
+
 type StationPromptMsg struct {
 	T      string `json:"t"`
 	DeskId string `json:"deskId"`
@@ -3886,6 +3899,8 @@ var ClientMsgs = map[string]func() any{
 	"worker.attach":         func() any { return new(WorkerAttachMsg) },
 	"worker.detach":         func() any { return new(WorkerDetachMsg) },
 	"worker.prompt":         func() any { return new(WorkerPromptMsg) },
+	"worker.answer":         func() any { return new(WorkerAnswerMsg) },
+	"worker.configure":      func() any { return new(WorkerConfigureMsg) },
 	"station.prompt":        func() any { return new(StationPromptMsg) },
 	"worker.pr":             func() any { return new(WorkerPrMsg) },
 	"term.input":            func() any { return new(TermInputMsg) },

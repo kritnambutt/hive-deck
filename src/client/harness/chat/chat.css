@@ -90,3 +90,65 @@ body.harness .hc-box .hc-text { min-height: 52px; padding: 14px 16px 4px; resize
   .hc-live-what { color: var(--fg-2); background: none; }
 }
 body.harness .hc-head .btn[hidden] { display: none; }
+
+/* Your message's foot: when, and the workflow it went with. */
+.hc-you-foot { display: flex; align-items: center; gap: 8px; }
+.hc-flow { font-size: 11.5px; color: var(--fg-2); padding: 1px 8px; border-radius: 999px; background: var(--surface-2); }
+
+/* Its plan: the stages it works through, under the header. */
+.hc-plan { display: flex; align-items: center; gap: 10px; padding: 7px 18px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--fg-2); }
+.hc-plan[hidden] { display: none; }
+.hc-plan-count { flex: none; font-weight: 600; color: var(--fg); }
+.hc-plan-list { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
+.hc-plan-list li { flex: none; display: flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--faint); }
+.hc-plan-list li.done { color: var(--fg-2); }
+.hc-plan-list li.done .hc-plan-mark { color: var(--green); }
+.hc-plan-list li.now { color: var(--fg); font-weight: 600; }
+.hc-plan-list li.now .hc-plan-mark { color: var(--brand); }
+.hc-plan-sep { margin-left: 2px; color: var(--faint); font-weight: 400; }
+
+/* A question it asked you: its answers to pick from, the one it suggests marked, or your own. */
+.hc-ask { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.hc-ask.live { border-color: color-mix(in srgb, var(--brand) 55%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 12%, transparent); }
+.hc-ask-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--faint); }
+.hc-ask.live .hc-ask-title { color: var(--brand); }
+.hc-q { display: flex; flex-direction: column; gap: 8px; }
+.hc-q-head { align-self: flex-start; font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--fg-2); }
+.hc-q-text { margin: 0; font-size: 15px; line-height: 1.5; font-weight: 500; }
+.hc-q-text small { font-weight: 400; color: var(--faint); }
+.hc-opts { display: flex; flex-direction: column; gap: 6px; }
+.hc-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 9px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.hc-opt:hover:not(:disabled) { background: var(--hover); }
+.hc-opt.on { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 9%, var(--bg)); }
+.hc-opt:disabled { cursor: default; color: var(--fg-2); }
+.hc-opt-label { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; }
+.hc-opt-best { font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); }
+.hc-opt-about { font-size: 12.5px; color: var(--fg-2); line-height: 1.45; }
+.hc-other { border-style: dashed; }
+.hc-other-row { display: flex; }
+body.harness .hc-other-text, body.harness .hc-wait-reply { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; font-size: 14px; }
+.hc-ask-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--faint); }
+.hc-ask-sent { margin: 0; font-size: 13px; color: var(--fg-2); }
+.hc-ask:not(.live) { gap: 8px; padding: 10px 14px; background: none; }
+.hc-q.past { gap: 6px; }
+.hc-q.past .hc-q-text { font-size: 14px; color: var(--fg-2); }
+.hc-q-offered { display: flex; flex-wrap: wrap; gap: 6px; }
+.hc-q-offered span { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--faint); }
+.hc-q-offered span.best { color: var(--fg-2); }
+
+/* The page its turn made: a picture of it with its name under, like a shared link; open it here or outside. */
+.hc-page-slot:empty { display: none; }
+.hc-page { display: flex; flex-direction: column; width: 340px; max-width: 100%; margin-top: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.hc-page-show { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+.hc-page-thumb { position: relative; width: 100%; aspect-ratio: 16 / 10; overflow: hidden; background: #fff; border-bottom: 1px solid var(--line); }
+.hc-page-thumb iframe { position: absolute; top: 0; left: 0; width: 1280px; height: 800px; border: 0; transform: scale(calc(340 / 1280)); transform-origin: 0 0; pointer-events: none; }
+.hc-page-thumb.none { display: grid; place-items: center; background: var(--surface-2); color: var(--faint); }
+.hc-page-ico svg { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+.hc-page-show:hover .hc-page-thumb { opacity: .92; }
+.hc-page-info { min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px 12px; }
+.hc-page-info b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-page-info small { font-size: 12px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-page-acts { display: flex; gap: 8px; margin-top: 8px; }
+
+/* The model and effort chip in the box. */
+.hc-box .mp { margin-left: 4px; }

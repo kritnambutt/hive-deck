@@ -10,6 +10,7 @@ import { store } from '../state';
 import { h } from '../ui/dom';
 import { worktreePref } from '../ui/prompt';
 import { addProject } from './add-project';
+import { soloFlow } from './solo-flow';
 import { teamFlows } from './team';
 import { caret, chipMenu, icon, menuItem, type ChipMenu } from './chip-menu';
 
@@ -126,10 +127,18 @@ export interface ModeChip extends ChipMenu {
 /** One session at a free desk, or a team: the office runs a workflow for the task (Settings › Workflows). */
 export function modeChip(net: Net, changed: () => void): ModeChip {
   const flowName = () => teamFlows.list(net).find((w) => w.name === teamFlows.chosen())?.label ?? 'the office picks';
+  /** What one session follows, when it isn't the task's words that pick. */
+  const soloName = () => {
+    const c = soloFlow.chosen();
+    return c === 'none' ? 'no workflow' : (teamFlows.list(net).find((w) => w.name === c)?.label ?? null);
+  };
   const chip = chipMenu({
     title: 'One session, or a team that runs a workflow',
     align: 'left',
-    face: () => [glyph(team ? PEOPLE : PERSON), h('span.mp-name', {}, team ? 'Team' : 'One session'), team ? h('span.mp-dim', {}, flowName()) : null, caret()].filter((n): n is HTMLElement => !!n),
+    face: () => {
+      const dim = team ? flowName() : soloName();
+      return [glyph(team ? PEOPLE : PERSON), h('span.mp-name', {}, team ? 'Team' : 'One session'), dim ? h('span.mp-dim', {}, dim) : null, caret()].filter((n): n is HTMLElement => !!n);
+    },
     build(menu, close) {
       const set = (on: boolean) => () => {
         const was = team;
@@ -139,9 +148,24 @@ export function modeChip(net: Net, changed: () => void): ModeChip {
         if (was !== on) changed();
       };
       menu.append(h('div.mp-head', {}, 'Start'));
-      menu.append(menuItem('One session', !team, set(false), { lead: glyph(PERSON), note: 'One agent at a free desk; its terminal opens here.' }));
+      menu.append(menuItem('One session', !team, set(false), { lead: glyph(PERSON), note: 'One agent at a free desk; its chat opens here.' }));
       menu.append(menuItem('Team', team, set(true), { lead: glyph(PEOPLE), note: 'The office runs a workflow: stages one after another, a team or a swarm, with checks that can send the work back.' }));
-      if (!team) return;
+      if (!team) {
+        // One agent can follow a workflow's stages too: it's told them, keeps them as its plan, and asks where they ask.
+        menu.append(h('div.mp-line'), h('div.mp-head', {}, 'Its workflow'));
+        const solo = h('div.mp-list.sc-flows');
+        const pickSolo = (c: string) => () => {
+          soloFlow.choose(c);
+          close();
+          chip.paint();
+        };
+        const c = soloFlow.chosen();
+        solo.append(menuItem('From what the task says', c === '', pickSolo(''), { note: 'A web page follows Web app, and so on; otherwise none' }));
+        solo.append(menuItem('No workflow', c === 'none', pickSolo('none'), { note: 'Just your message' }));
+        for (const w of teamFlows.list(net).filter((x) => x.shape === 'stages')) solo.append(menuItem(w.label, c === w.name, pickSolo(w.name), { note: w.about }));
+        menu.append(solo);
+        return;
+      }
       menu.append(h('div.mp-line'), h('div.mp-head', {}, 'Workflow'));
       const list = h('div.mp-list.sc-flows');
       const pickFlow = (name: string) => () => {

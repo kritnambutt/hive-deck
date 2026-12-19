@@ -10,7 +10,8 @@ import { store } from '../state';
 import { DESK_BY_ID, nextFreeSeat } from '../../shared/layout';
 import { $, h, toast } from '../ui/dom';
 import { dictateParts } from '../ui/dictate';
-import { startTeam } from './team';
+import { startTeam, teamFlows } from './team';
+import { soloFlow, soloPick, soloPrompt, stagesOf } from './solo-flow';
 import { agentMenus } from './model-picker';
 import { branchChip, modeChip, noProject, projectChip } from './session-chips';
 import { attachments } from './attachments';
@@ -87,10 +88,13 @@ export function composer(net: Net, started: (deskId: string) => void): Composer 
       if (!picker.valid()) return;
       const desk = nextFreeSeat((id) => !!store.workerAtDesk(id), store.floorPlan.wing)?.id;
       if (!desk) return toast('Every desk is taken. End a session first', 'warn');
+      // One session can follow a workflow too: its stages go with the message (solo-flow.ts).
+      const flow = soloPick(ta!.value, teamFlows.list(net), soloFlow.chosen());
+      if (flow) toast(`It follows the ${flow.label} workflow: ${stagesOf(flow).map((x) => x.name).join(' → ')}`);
       net.send({
         t: 'worker.spawn',
         deskId: desk,
-        prompt,
+        prompt: flow ? soloPrompt(prompt, flow, picker.value()) : prompt,
         worktree: !!branch?.worktree(),
         provider: picker.value(),
         model: picker.model(),

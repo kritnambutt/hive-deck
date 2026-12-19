@@ -11,7 +11,7 @@ export type StepState = 'running' | 'done' | 'failed' | 'stopped';
 
 /** One row of the chat: something said, a note, or a run of steps folded into one line. */
 export interface Row {
-  kind: 'you' | 'agent' | 'note' | 'steps';
+  kind: 'you' | 'agent' | 'note' | 'steps' | 'ask';
   messages: ChatMessage[];
   /** A stable name for the row while the chat grows, so an opened run stays open. */
   key: string;
@@ -32,7 +32,8 @@ export function stepState(m: ChatMessage, working: boolean): StepState {
 export function chatRows(ms: ChatMessage[]): Row[] {
   const out: Row[] = [];
   ms.forEach((m, i) => {
-    const kind = m.role === 'step' ? 'steps' : m.role;
+    // A question it asked the person is a row of its own, not one more step.
+    const kind = m.role === 'step' ? (m.ask?.length ? 'ask' : 'steps') : m.role;
     const last = out[out.length - 1];
     if (kind === 'steps' && last?.kind === 'steps') last.messages.push(m);
     else out.push({ kind, messages: [m], key: `${kind}-${i}` });
@@ -178,23 +179,91 @@ export interface Served {
   since: number;
 }
 
+/** The links a message gives, as written: http(s) only, without the punctuation after them. */
+export function linksIn(text: string): string[] {
+  return [...text.matchAll(/\bhttps?:\/\/[^\s<>()"'`\]]+/gi)].map((m) => m[0].replace(/[.,;:!?*_]+$/, ''));
+}
+
+/** A page on this computer: localhost, 127.0.0.1, 0.0.0.0 or [::1]. */
+export const localPage = (url: string) => /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(:\d+)?(\/|$)/i.test(url);
+
+/** A step that put a page somewhere to be seen: a claude.ai artifact, a deploy. */
+const PUBLISH = /artifact|publish|deploy|vercel|netlify|surge/i;
+
+/** The messages of the latest turn: everything since the last thing you said. */
+export function lastTurn(ms: ChatMessage[]): ChatMessage[] {
+  let i = ms.length;
+  while (i > 0 && ms[i - 1].role !== 'you') i--;
+  return ms.slice(i);
+}
+
 /**
- * What to show once a turn that worked on a web page has finished: the worker's own tab in the
- * office's browser when it looked at the page there itself, else its web server (the newest), else
- * the page it edited as a file. null when the turn changed no web files.
- * `base` is the folder it works in, for an edited file named relative to it.
+ * The page a turn made, to open: a page on this computer its answer links to (the dev server it
+ * started), else its web server (the newest the office saw it start), else the page it edited as a
+ * file, else a page it published and linked to (a claude.ai artifact, a deploy). null when the turn
+ * made no web page. `turn` is the turn's messages, its answer with them; `base` is the folder it
+ * works in, for an edited file named relative to it.
  */
-export function webResult(turn: ChatMessage[], served: Served[], base?: string): { follow: true } | { open: string } | null {
-  const edited = turn.filter((s) => toolVerb(s.tool) === 'edit' && WEB_FILE.test((s.text ?? '').trim())).map((s) => (s.text ?? '').trim());
-  if (!edited.length) return null;
-  if (turn.some((s) => officeBrowserTool(s.tool))) return { follow: true };
+export function pageOf(turn: ChatMessage[], served: Served[], base?: string): string | null {
+  const steps = turn.filter((m) => m.role === 'step');
+  const edited = steps.filter((s) => toolVerb(s.tool) === 'edit' && WEB_FILE.test((s.text ?? '').trim())).map((s) => (s.text ?? '').trim());
+  const published = steps.some((s) => PUBLISH.test(s.tool ?? ''));
+  // The links its answer gave, the latest first.
+  const said = turn.filter((m) => m.role === 'agent').flatMap((m) => linksIn(m.text ?? '')).reverse();
+  const local = said.find(localPage);
+  if (local && (edited.length || published || steps.some((s) => toolVerb(s.tool) === 'command'))) return local.replace(/^(https?:\/\/)0\.0\.0\.0/i, '$1localhost');
+  if (!edited.length && !published) return null;
   const server = [...served].sort((a, b) => b.since - a.since)[0];
-  if (server) {
+  if (server && edited.length) {
     const host = !server.host || server.host === '0.0.0.0' || server.host === '::' ? 'localhost' : server.host.includes(':') ? `[${server.host}]` : server.host;
-    return { open: `http://${host}:${server.port}/` };
+    return `http://${host}:${server.port}/`;
   }
   const page = [...edited].reverse().find((p) => /\.html?$/i.test(p));
-  if (!page) return null;
-  const abs = page.startsWith('/') ? page : /^[a-z]:[\\/]/i.test(page) ? `/${page.replace(/\\/g, '/')}` : base ? `${base.replace(/\/+$/, '')}/${page.replace(/^\.\//, '')}` : '';
-  return abs ? { open: `file://${encodeURI(abs)}` } : null;
+  if (page) {
+    const abs = page.startsWith('/') ? page : /^[a-z]:[\\/]/i.test(page) ? `/${page.replace(/\\/g, '/')}` : base ? `${base.replace(/\/+$/, '')}/${page.replace(/^\.\//, '')}` : '';
+    if (abs) return `file://${encodeURI(abs)}`;
+  }
+  return published ? (said.find((u) => !localPage(u)) ?? null) : null;
+}
+
+/**
+ * What to show once a turn that made a web page has finished: the worker's own tab in the office's
+ * browser when it looked at the page there itself, else the page (pageOf). null when it made none.
+ */
+export function webResult(turn: ChatMessage[], served: Served[], base?: string): { follow: true } | { open: string } | null {
+  const page = pageOf(turn, served, base);
+  const steps = turn.filter((m) => m.role === 'step');
+  const edited = steps.some((s) => toolVerb(s.tool) === 'edit' && WEB_FILE.test((s.text ?? '').trim()));
+  if ((page || edited) && steps.some((s) => officeBrowserTool(s.tool))) return { follow: true };
+  return page ? { open: page } : null;
+}
+
+// ---- Its questions and its plan ------------------------------------------------------------------
+
+/** The question it's waiting on: the last thing in the chat, a question still open. */
+export function openQuestion(ms: ChatMessage[]): ChatMessage | null {
+  const turn = lastTurn(ms);
+  const ask = [...turn].reverse().find((m) => m.ask?.length);
+  return ask && ask.state !== 'done' && ask.state !== 'failed' && ask.state !== 'stopped' ? ask : null;
+}
+
+/** The option it suggests: one marked "(Recommended)", else its first. */
+export function suggested(options: { label: string }[]): number {
+  const i = options.findIndex((o) => /\(recommended\)|\(แนะนำ\)/i.test(o.label));
+  return i < 0 ? 0 : i;
+}
+
+/** An option's label without its "(Recommended)". */
+export const plainLabel = (label: string) => label.replace(/\s*\((recommended|แนะนำ)\)\s*/i, ' ').trim();
+
+/** The answers as one message: each question with what was picked or typed for it. */
+export function answerText(questions: { question: string; header?: string }[], answers: string[]): string {
+  if (questions.length === 1) return `My answer to “${questions[0].question}”: ${answers[0] ?? ''}`;
+  return ['My answers to your questions:', ...questions.map((q, i) => `- ${q.question} → ${answers[i] ?? ''}`)].join('\n');
+}
+
+/** Its plan as it stands: the to-do list it wrote down last (TodoWrite, update_plan), if it keeps one. */
+export function latestTodos(ms: ChatMessage[]): NonNullable<ChatMessage['todos']> {
+  for (let i = ms.length - 1; i >= 0; i--) if (ms[i].todos) return ms[i].todos!;
+  return [];
 }

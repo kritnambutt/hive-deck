@@ -10,6 +10,24 @@ export interface ChatMessage {
   cut?: boolean;
   /** How a step is getting on (internal/convo): its tool still running, done, failed, or cut short. */
   state?: 'running' | 'done' | 'failed' | 'stopped';
+  /** What a step that asked the person something asked (AskUserQuestion). */
+  ask?: ChatQuestion[];
+  /** The to-do list a step wrote down (TodoWrite, update_plan), as it stood then. */
+  todos?: ChatTodo[];
+}
+
+/** A question an agent asked, with the answers it offered. */
+export interface ChatQuestion {
+  question: string;
+  header?: string;
+  options?: { label: string; about?: string }[];
+  multi?: boolean;
+}
+
+/** An item of the list an agent keeps of what it's doing. */
+export interface ChatTodo {
+  text: string;
+  state: 'pending' | 'in_progress' | 'completed' | string;
 }
 
 export interface ChatPage {

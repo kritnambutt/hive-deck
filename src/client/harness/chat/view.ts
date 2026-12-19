@@ -8,6 +8,10 @@ import { h } from '../../ui/dom';
 import { markdownFile } from '../../ui/markdown';
 import { when } from '../../phone/shape';
 import { chatRows, countsLine, stepCounts, stepLine, stepState, stepsSummary, type ChatMessage, type ChatPage, type Row, type StepState } from './shape';
+import { askCard } from './ask';
+
+/** A message the harness sent with a workflow's brief after it (solo-flow.ts): the bubble shows what you typed. */
+const BRIEF = /\n\n— Hive Deck workflow: (.+?) —\n[\s\S]*$/;
 
 const ICON: Record<StepState | 'group', string> = {
   running: '<span class="hc-spin" aria-hidden="true"></span>',
@@ -24,7 +28,11 @@ function icon(kind: keyof typeof ICON, cls = 'hc-ico'): HTMLElement {
 }
 
 function said(m: ChatMessage): HTMLElement {
-  if (m.role === 'you') return h('div.hc-you', {}, h('div.hc-bubble', {}, m.text ?? ''), m.at ? h('time.hc-at', {}, when(m.at)) : null);
+  if (m.role === 'you') {
+    const flow = BRIEF.exec(m.text ?? '');
+    const text = flow ? (m.text ?? '').slice(0, flow.index) : (m.text ?? '');
+    return h('div.hc-you', {}, h('div.hc-bubble', {}, text), h('div.hc-you-foot', {}, flow ? h('span.hc-flow', { title: 'It works through this workflow’s stages' }, `${flow[1]} workflow`) : null, m.at ? h('time.hc-at', {}, when(m.at)) : null));
+  }
   const body = markdownFile(m.text ?? '');
   // Its links open outside, and its pictures stay put: nothing loads from elsewhere.
   for (const a of body.querySelectorAll('a')) Object.assign(a, { target: '_blank', rel: 'noopener noreferrer' });
@@ -55,8 +63,14 @@ function steps(row: Row, working: boolean, open: boolean): HTMLElement {
   return d;
 }
 
+/** The question it's waiting on (its row, by key), and where your answer goes. */
+export interface Asking {
+  key: string | null;
+  answer(text: string): void;
+}
+
 /** Draws the chat into el, keeping opened runs open and the reader where they were unless at the bottom. */
-export function drawChat(el: HTMLElement, page: ChatPage, scroller: HTMLElement, working: boolean) {
+export function drawChat(el: HTMLElement, page: ChatPage, scroller: HTMLElement, working: boolean, asking?: Asking) {
   const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
   const open = new Set([...el.querySelectorAll('details.hc-steps[open]')].map((d) => (d as HTMLElement).dataset.key));
   const out: HTMLElement[] = [];
@@ -64,7 +78,13 @@ export function drawChat(el: HTMLElement, page: ChatPage, scroller: HTMLElement,
   if (page.source === 'log' && page.messages.length) out.push(h('p.hc-source', {}, 'Its CLI keeps no transcript the office can read, so this shows what was asked and what it did. Its answers are in its terminal.'));
   for (const row of chatRows(page.messages)) {
     let node: HTMLElement;
-    if (row.kind === 'steps') node = steps(row, working, open.has(row.key));
+    const old = el.querySelector<HTMLElement>(`:scope > [data-key="${row.key}"]`);
+    if (row.kind === 'ask') {
+      const live = row.key === asking?.key;
+      // The card you may be typing in stays as it is.
+      node = old?.dataset.live === String(live) ? old : askCard(row.messages[0], `${row.key}:${row.messages[0].at ?? 0}`, live, (t) => asking?.answer(t));
+      node.dataset.live = String(live);
+    } else if (row.kind === 'steps') node = steps(row, working, open.has(row.key));
     else if (row.kind === 'note') node = h('p.hc-note', {}, row.messages[0].text ?? '');
     else node = said(row.messages[0]);
     node.dataset.key = row.key;
