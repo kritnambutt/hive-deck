@@ -11,7 +11,7 @@ import { randomLook } from '../shared/avatar';
 import { cloneLabel } from '../shared/floors';
 import { ROOF } from '../shared/rooftop';
 import { DESK_BY_ID, nextFreeSeat } from '../shared/layout';
-import { isAsleep } from '../shared/status';
+import { isAsleep, sessionName } from '../shared/status';
 import type { AgentEffort, AgentProvider, FloorInfo, WorkerInfo } from '../shared/protocol';
 import { $, clip, closeAllModals, doingNow, h, onDoingChange, onModalChange, openModal, readingNow, STATUS_LABEL, timeAgo, toast } from './ui/dom';
 import { openTerminal, openTerminalFor, routeTerminalMessage } from './ui/terminal';
@@ -152,7 +152,7 @@ function workerCard(w: WorkerInfo): HTMLElement {
   const waiting = waitingOnSomeone(w);
   const asleep = isAsleep(w.status);
   const badge = w.kind === 'agent' ? modelBadge(w.provider, w.model, w.effort, w.usage?.model) : undefined;
-  const task = w.task?.name ?? w.title ?? (w.prompt ? clip(w.prompt, 90) : undefined);
+  const task = sessionName(w) ?? (w.prompt ? clip(w.prompt, 90) : undefined);
   // What it's asking, doing or did, in a line.
   const now = w.lost
     ? '🌿 Its worktree was deleted outside Hive Deck: open it to fix it'

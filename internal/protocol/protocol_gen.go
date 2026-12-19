@@ -203,6 +203,18 @@ type WorkerKillMsg struct {
 	Cleanup  *WorktreeCleanup `json:"cleanup,omitzero"`
 }
 
+type WorkerRenameMsg struct {
+	T        string `json:"t"`
+	WorkerId string `json:"workerId"`
+	Label    string `json:"label"`
+}
+
+type WorkerArchiveMsg struct {
+	T        string `json:"t"`
+	WorkerId string `json:"workerId"`
+	Archived bool   `json:"archived"`
+}
+
 type ClientWorkerWorktreeMsg struct {
 	T        string `json:"t"`
 	WorkerId string `json:"workerId"`
@@ -1341,8 +1353,12 @@ type WorkerInfo struct {
 	// Other floors' repositories it works in too, for a task that spans them. It then starts in a workspace folder with a worktree of each repository in it, its own floor's (`worktree`) and these, all on the same branch, and each repository gets a pull request of its own.
 	Repos []WorkerRepo `json:"repos,omitzero"`
 	// True while the branch is being pushed and its pull request opened.
-	PrOpening *bool    `json:"prOpening,omitzero"`
-	Title     *string  `json:"title,omitzero"`
+	PrOpening *bool   `json:"prOpening,omitzero"`
+	Title     *string `json:"title,omitzero"`
+	// The name someone gave the session ('worker.rename'), shown in place of its task's name.
+	Label *string `json:"label,omitzero"`
+	// Put away from the session list ('worker.archive'): its program is stopped and its session kept, so opening it wakes it.
+	Archived  *bool    `json:"archived,omitzero"`
 	SessionId *string  `json:"sessionId,omitzero"`
 	ExitCode  *float64 `json:"exitCode,omitzero"`
 	Cols      float64  `json:"cols"`
@@ -3881,6 +3897,8 @@ var ClientMsgs = map[string]func() any{
 	"worker.spawn":          func() any { return new(WorkerSpawnMsg) },
 	"worker.resume":         func() any { return new(WorkerResumeMsg) },
 	"worker.kill":           func() any { return new(WorkerKillMsg) },
+	"worker.rename":         func() any { return new(WorkerRenameMsg) },
+	"worker.archive":        func() any { return new(WorkerArchiveMsg) },
 	"worker.worktree":       func() any { return new(ClientWorkerWorktreeMsg) },
 	"worker.rebuild":        func() any { return new(WorkerRebuildMsg) },
 	"worker.attach":         func() any { return new(WorkerAttachMsg) },
