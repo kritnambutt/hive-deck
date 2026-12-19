@@ -276,24 +276,44 @@ func (e *Ears) Tidy(ctx context.Context, text string) (string, error) {
 	return fixed, nil
 }
 
-// Fixed is the model's answer when it is a fix of text, and text when it isn't: empty, more than
-// a line, or so different (by letters changed) that it must have rewritten or answered it.
+// Fixed is the model's answer when it only fixes words of text, and text when it doesn't: when
+// it's empty or more than a line, has more or fewer words, or changes a word by more than a
+// slip of the ear. A short word (under 4 letters, such as สี่ or 1) is never changed, and a word
+// never grows or shrinks by more than a letter, so the model can't cut ทดสอบ down to สอบ, drop a
+// word, or rewrite or answer what was said. Thai runs words together without spaces, so a
+// "word" here is what's between spaces.
 func Fixed(text, answer string) string {
 	answer = strings.TrimSpace(thinking.ReplaceAllString(answer, ""))
+	if strings.Contains(answer, "\n") {
+		return text
+	}
 	answer = strings.Trim(answer, "\"“”'`")
-	answer = strings.Join(strings.Fields(answer), " ")
-	if answer == "" || strings.Contains(answer, "\n") {
+	was, now := strings.Fields(text), strings.Fields(answer)
+	if len(now) == 0 || len(now) != len(was) {
 		return text
 	}
-	a, b := []rune(text), []rune(answer)
-	limit := len(a) * 3 / 10
-	if limit < 3 {
-		limit = 3
+	for i, w := range was {
+		if !slip([]rune(w), []rune(now[i])) {
+			return text
+		}
 	}
-	if d := distance(a, b, limit); d > limit {
-		return text
+	return strings.Join(now, " ")
+}
+
+// slip is whether b is a by at most a misheard letter or so: the same when a is under 4
+// letters, at most a letter longer or shorter, and a letter changed for every 4.
+func slip(a, b []rune) bool {
+	if string(a) == string(b) {
+		return true
 	}
-	return answer
+	if len(a) < 4 {
+		return false
+	}
+	if n := len(a) - len(b); n > 1 || n < -1 {
+		return false
+	}
+	limit := max(1, len(a)/4)
+	return distance(a, b, limit) <= limit
 }
 
 // distance is how many letters change to turn a into b, counting up to just past limit.

@@ -105,9 +105,19 @@ func TestFixedKeepsOnlySmallFixes(t *testing.T) {
 		{"ทะสอบ", "<think>hmm</think>\nทดสอบ", "ทดสอบ"},
 		{"เปิด pull request ให้หน่อย", "เปิด pull request ให้หน่อย", "เปิด pull request ให้หน่อย"},
 		{"เปิด pull request ให้หน่อย", "", "เปิด pull request ให้หน่อย"},
+		{"เปิด pull request", "เปิด pull\nrequest", "เปิด pull request"},
 		{"วันนี้อากาศเป็นยังไง", "วันนี้อากาศดีมาก มีแดดและลมพัดเย็นสบายทั้งวัน", "วันนี้อากาศเป็นยังไง"},
 		{"open the file", "Open the file.", "Open the file."},
 		{"open the file", "เปิดไฟล์", "open the file"},
+		// What went wrong on the Mac (2026-12-19): ทดสอบ 1 2 3 4, said a word at a time.
+		{"ทดสอบ", "สอบ", "ทดสอบ"},
+		{"ทะสอบ", "สอบ", "ทะสอบ"},
+		{"สี่", "สี่บ", "สี่"},
+		{"1", "หนึ่ง", "1"},
+		{"ทดสอบ หนึ่ง สอง สาม สี่", "สอบ สอง สาม สี่บ", "ทดสอบ หนึ่ง สอง สาม สี่"},
+		// A word left out or added is never a fix.
+		{"อยากได้แบบที่มัน ทำแบบนี้ได้", "อยากได้แบบที่มันทำแบบนี้ได้", "อยากได้แบบที่มัน ทำแบบนี้ได้"},
+		{"อยากได้แบบที่มันทำแบบนี้ได้", "อยากได้แบบที่มันทำแบบนี้ได้ไหม", "อยากได้แบบที่มันทำแบบนี้ได้"},
 	} {
 		if got := Fixed(c.text, c.answer); got != c.want {
 			t.Errorf("Fixed(%q, %q) = %q, want %q", c.text, c.answer, got, c.want)
