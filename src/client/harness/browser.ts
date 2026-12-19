@@ -1,6 +1,9 @@
 // The Browser pane: the office's own browser (internal/chrome), one tab at a time, drawn live from
 // its screencast. Click, scroll and type on it to take over from a worker, or to sign in to a site
 // once so the workers can use it. The tabs along the top say whose each one is.
+//
+// The pane tells the server its size, so the page is laid out to fill it; frames come as binary
+// messages (width, height, JPEG) and are decoded off the main thread onto a canvas.
 
 import './browser.css';
 import { store } from '../state';
@@ -14,7 +17,6 @@ interface LiveTab {
 }
 
 type LiveMsg =
-  | { t: 'frame'; data: string; w: number; h: number }
   | { t: 'tabs'; tabs: LiveTab[]; active: string }
   | { t: 'toast'; text: string }
   | { t: 'error'; text: string };
@@ -46,6 +48,7 @@ export interface BrowserView {
 export function browserView(tab = ''): BrowserView {
   const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const ws = new WebSocket(`${scheme}//${location.host}/api/browser/live${tab ? `?tab=${encodeURIComponent(tab)}` : ''}`);
+  ws.binaryType = 'arraybuffer';
   const send = (m: Record<string, unknown>) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
 
   const tabs = h('div.hx-bw-tabs', { role: 'tablist', 'aria-label': 'Tabs' });
@@ -60,7 +63,8 @@ export function browserView(tab = ''): BrowserView {
     address,
     button('Esc', 'Press Escape in the page', () => send({ t: 'key', key: 'Escape', code: 'Escape', keyCode: 27, mods: 0 })),
   );
-  const img = h('img.hx-bw-frame', { alt: '', draggable: 'false' }) as HTMLImageElement;
+  const img = h('canvas.hx-bw-frame', {}) as HTMLCanvasElement;
+  const paint = img.getContext('2d');
   const note = h('p.hx-bw-note', {}, 'Starting the browser…');
   const screen = h('div.hx-bw-screen', { tabindex: '0', 'aria-label': 'The page: click to use it, type while it has focus' }, img, note);
   const el = h('div.hx-bw-view', {}, tabs, bar, screen);
@@ -85,14 +89,46 @@ export function browserView(tab = ''): BrowserView {
     send({ t: 'go', url: toOpen });
     toOpen = '';
   };
+  /** The newest frame not yet drawn: while one decodes, later ones replace each other here. */
+  let waiting: ArrayBuffer | null = null;
+  let decoding = false;
+  const draw = async () => {
+    if (decoding || !waiting) return;
+    const buf = waiting;
+    waiting = null;
+    decoding = true;
+    try {
+      const bitmap = await createImageBitmap(new Blob([new Uint8Array(buf, 4)], { type: 'image/jpeg' }));
+      if (img.width !== bitmap.width || img.height !== bitmap.height) {
+        img.width = bitmap.width;
+        img.height = bitmap.height;
+      }
+      paint?.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      // Shown at the page's CSS size (the frame has the screen's pixel ratio), shrunk to fit while
+      // the pane is being resized and the page hasn't caught up yet.
+      const head = new DataView(buf, 0, 4);
+      const w = head.getUint16(0) || img.width;
+      const hgt = head.getUint16(2) || img.height;
+      const fit = Math.min(1, screen.clientWidth / w, screen.clientHeight / hgt);
+      img.style.width = `${Math.floor(w * fit)}px`;
+      img.style.height = `${Math.floor(hgt * fit)}px`;
+      note.hidden = true;
+    } catch {
+      // a frame that won't decode is skipped; the next one draws
+    } finally {
+      decoding = false;
+    }
+    void draw();
+  };
   ws.onmessage = (ev) => {
+    if (ev.data instanceof ArrayBuffer) {
+      waiting = ev.data;
+      void draw();
+      return;
+    }
     const m = JSON.parse(ev.data as string) as LiveMsg;
     switch (m.t) {
-      case 'frame': {
-        img.src = `data:image/jpeg;base64,${m.data}`;
-        note.hidden = true;
-        break;
-      }
       case 'tabs': {
         active = m.active;
         ready = true;
@@ -130,7 +166,27 @@ export function browserView(tab = ''): BrowserView {
         break;
     }
   };
+  // The page is laid out at the pane's size, so it fills it top to bottom and keeps doing so as the
+  // pane is dragged wider or the window grows.
+  let sized = '';
+  const saySize = () => {
+    const r = screen.getBoundingClientRect();
+    const size = { t: 'size', w: Math.round(r.width), h: Math.round(r.height), scale: window.devicePixelRatio || 1 };
+    const key = `${size.w}x${size.h}@${size.scale}`;
+    if (key === sized || size.w < 50 || size.h < 50 || ws.readyState !== WebSocket.OPEN) return;
+    sized = key;
+    send(size);
+  };
+  let resizeTimer = 0;
+  const resized = new ResizeObserver(() => {
+    clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(saySize, 120);
+  });
+  resized.observe(screen);
+  ws.addEventListener('open', saySize);
+
   ws.onclose = () => {
+    resized.disconnect();
     note.hidden = false;
     if (!note.textContent || note.textContent === 'Starting the browser…') note.textContent = 'The browser connection closed. Close this and open it again.';
   };
@@ -148,19 +204,25 @@ export function browserView(tab = ''): BrowserView {
     send({ t: 'down', ...at(e), button: BUTTONS[e.button] ?? 'left', count: e.detail || 1, mods: mods(e) });
   });
   img.addEventListener('mouseup', (e) => send({ t: 'up', ...at(e), button: BUTTONS[e.button] ?? 'left', count: e.detail || 1, mods: mods(e) }));
-  let lastMove = 0;
+  // At most one move a frame (the server merges any the browser hasn't taken yet).
+  let moveAt: { x: number; y: number; mods: number } | null = null;
   img.addEventListener('mousemove', (e) => {
-    const now = performance.now();
-    if (now - lastMove < 50) return; // hover menus need moves, not every one
-    lastMove = now;
-    send({ t: 'move', ...at(e), mods: mods(e) });
+    const first = !moveAt;
+    moveAt = { ...at(e), mods: mods(e) };
+    if (first)
+      requestAnimationFrame(() => {
+        if (moveAt) send({ t: 'move', ...moveAt });
+        moveAt = null;
+      });
   });
   img.addEventListener('contextmenu', (e) => e.preventDefault());
   screen.addEventListener(
     'wheel',
     (e) => {
       e.preventDefault();
-      send({ t: 'wheel', ...at(e), dx: e.deltaX, dy: e.deltaY, mods: mods(e) });
+      // Lines and pages (a mouse wheel on some systems) as pixels, which is what the browser takes.
+      const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? screen.clientHeight : 1;
+      send({ t: 'wheel', ...at(e), dx: e.deltaX * unit, dy: e.deltaY * unit, mods: mods(e) });
     },
     { passive: false },
   );
@@ -180,7 +242,10 @@ export function browserView(tab = ''): BrowserView {
   return {
     el,
     focus: () => screen.focus(),
-    close: () => ws.close(),
+    close: () => {
+      resized.disconnect();
+      ws.close();
+    },
     follow(owner) {
       following = owner; // the list of tabs comes every second: the next one switches to it
     },

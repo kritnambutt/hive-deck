@@ -2,6 +2,8 @@ package chrome
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"net/url"
@@ -15,6 +17,11 @@ import (
 // The harness's Browser pane: one tab of the office's browser drawn live (the browser's own
 // screencast, JPEG frames) and driven by the person's mouse and keys, so they can watch a worker
 // and take over, or sign in to a site for the workers to use.
+//
+// The tab shown is sized to the pane (its viewport follows the pane's box, at the screen's pixel
+// ratio), so the page fills it top to bottom. Frames go as binary messages: 2 bytes width, 2 bytes
+// height (the page's CSS pixels, big-endian), then the JPEG. Mouse moves and wheel turns that
+// arrive while the browser is still busy with the last one are merged, so scrolling never queues.
 
 // LiveIn is what the pane sends: an action on the tab it shows. Points are fractions of the frame
 // (0 to 1), so the pane needn't know the page's size.
@@ -33,6 +40,10 @@ type LiveIn struct {
 	Text    string  `json:"text"`
 	URL     string  `json:"url"`
 	ID      string  `json:"id"`
+	// W, H and Scale are the pane's size in CSS pixels and the screen's pixel ratio ("size").
+	W     float64 `json:"w"`
+	H     float64 `json:"h"`
+	Scale float64 `json:"scale"`
 }
 
 // LiveTab is a tab as the pane lists it.
@@ -46,9 +57,6 @@ type LiveTab struct {
 
 type liveOut struct {
 	T      string    `json:"t"`
-	Data   string    `json:"data,omitempty"`
-	W      float64   `json:"w,omitempty"`
-	H      float64   `json:"h,omitempty"`
 	Tabs   []LiveTab `json:"tabs,omitempty"`
 	Active string    `json:"active,omitempty"`
 	Text   string    `json:"text,omitempty"`
@@ -60,18 +68,19 @@ func Live(ctx context.Context, dataDir string, s Settings, ws *websocket.Conn, t
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	out := make(chan liveOut, 8)
-	frames := make(chan liveOut, 1) // only the newest frame waits
+	frames := make(chan []byte, 1) // only the newest frame waits
 	go func() {
 		for {
-			var m liveOut
+			typ, b := websocket.MessageText, []byte(nil)
 			select {
 			case <-ctx.Done():
 				return
-			case m = <-out:
-			case m = <-frames:
+			case m := <-out:
+				b, _ = json.Marshal(m)
+			case b = <-frames:
+				typ = websocket.MessageBinary
 			}
-			b, _ := json.Marshal(m)
-			if ws.Write(ctx, websocket.MessageText, b) != nil {
+			if ws.Write(ctx, typ, b) != nil {
 				cancel()
 				return
 			}
@@ -131,7 +140,10 @@ func Live(ctx context.Context, dataDir string, s Settings, ws *websocket.Conn, t
 		size.Lock()
 		size.w, size.h = f.Metadata.DeviceWidth, f.Metadata.DeviceHeight
 		size.Unlock()
-		m := liveOut{T: "frame", Data: f.Data, W: f.Metadata.DeviceWidth, H: f.Metadata.DeviceHeight}
+		m := frame(f.Data, f.Metadata.DeviceWidth, f.Metadata.DeviceHeight)
+		if m == nil {
+			return
+		}
 		select {
 		case <-frames: // drop the one the pane hasn't taken yet
 		default:
@@ -169,6 +181,27 @@ func Live(ctx context.Context, dataDir string, s Settings, ws *websocket.Conn, t
 		}
 	}()
 
+	// The person's actions run one at a time, in order, off the socket's reader, so a slow one
+	// never holds up reading: moves and wheel turns that pile up meanwhile are merged (inbox).
+	box := newInbox()
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-box.wake:
+			}
+			for _, in := range box.take() {
+				size.Lock()
+				w, h := size.w, size.h
+				size.Unlock()
+				if err := v.do(ctx, in, w, h); err != nil && ctx.Err() == nil {
+					say(liveOut{T: "toast", Text: err.Error()})
+				}
+			}
+		}
+	}()
+
 	for {
 		_, data, err := ws.Read(ctx)
 		if err != nil {
@@ -178,13 +211,61 @@ func Live(ctx context.Context, dataDir string, s Settings, ws *websocket.Conn, t
 		if json.Unmarshal(data, &in) != nil {
 			continue
 		}
-		size.Lock()
-		w, h := size.w, size.h
-		size.Unlock()
-		if err := v.do(ctx, in, w, h); err != nil {
-			say(liveOut{T: "toast", Text: err.Error()})
-		}
+		box.put(in)
 	}
+}
+
+// frame is a screencast frame as the pane takes it: width and height, then the JPEG.
+func frame(b64 string, w, h float64) []byte {
+	jpg, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return nil
+	}
+	b := make([]byte, 4, 4+len(jpg))
+	binary.BigEndian.PutUint16(b[0:], uint16(min(max(w, 0), 65535)))
+	binary.BigEndian.PutUint16(b[2:], uint16(min(max(h, 0), 65535)))
+	return append(b, jpg...)
+}
+
+// inbox holds the person's actions until the browser takes them. A move replaces a move still
+// waiting and a wheel turn adds to one, so the page catches up at once instead of replaying them.
+type inbox struct {
+	mu   sync.Mutex
+	q    []LiveIn
+	wake chan struct{}
+}
+
+func newInbox() *inbox { return &inbox{wake: make(chan struct{}, 1)} }
+
+func (b *inbox) put(in LiveIn) {
+	b.mu.Lock()
+	n := len(b.q)
+	switch {
+	case n > 0 && in.T == "move" && b.q[n-1].T == "move":
+		b.q[n-1] = in
+	case n > 0 && in.T == "wheel" && b.q[n-1].T == "wheel" && b.q[n-1].Mods == in.Mods:
+		last := &b.q[n-1]
+		last.DX += in.DX
+		last.DY += in.DY
+		last.X, last.Y = in.X, in.Y
+	case n > 0 && in.T == "size" && b.q[n-1].T == "size":
+		b.q[n-1] = in
+	default:
+		b.q = append(b.q, in)
+	}
+	b.mu.Unlock()
+	select {
+	case b.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (b *inbox) take() []LiveIn {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	q := b.q
+	b.q = nil
+	return q
 }
 
 // view is the tab the pane shows.
@@ -193,6 +274,9 @@ type view struct {
 	dataDir string
 	mu      sync.Mutex
 	tab     *Tab
+	// The pane's size in CSS pixels and the screen's pixel ratio; 0 until the pane says.
+	w, h  int
+	scale float64
 }
 
 func (v *view) current() *Tab {
@@ -247,7 +331,42 @@ func (v *view) show(ctx context.Context, id string) error {
 	v.tab = tab
 	v.mu.Unlock()
 	_ = v.c.Call(ctx, "", "Target.activateTarget", map[string]any{"targetId": tab.Target}, nil)
-	return tab.Call(ctx, "Page.startScreencast", map[string]any{"format": "jpeg", "quality": 60, "maxWidth": 1600, "maxHeight": 1200}, nil)
+	return v.cast(ctx, tab)
+}
+
+// cast sizes tab to the pane (when the pane has said its size) and starts its screencast at the
+// pane's pixels. The size holds only while the pane is attached: when it lets go of the tab the
+// browser puts the tab's own size back, so a worker's tab is the usual size for its screenshots.
+func (v *view) cast(ctx context.Context, tab *Tab) error {
+	v.mu.Lock()
+	w, h, scale := v.w, v.h, v.scale
+	v.mu.Unlock()
+	maxW, maxH := 1600, 1200
+	if w > 0 && h > 0 {
+		if err := tab.Call(ctx, "Emulation.setDeviceMetricsOverride", map[string]any{"width": w, "height": h, "deviceScaleFactor": scale, "mobile": false}, nil); err != nil {
+			return err
+		}
+		maxW, maxH = int(float64(w)*scale+0.5), int(float64(h)*scale+0.5)
+	}
+	return tab.Call(ctx, "Page.startScreencast", map[string]any{"format": "jpeg", "quality": 70, "maxWidth": maxW, "maxHeight": maxH, "everyNthFrame": 1}, nil)
+}
+
+// resize follows the pane's new size: the page reflows to it and the screencast restarts at it.
+func (v *view) resize(ctx context.Context, w, h, scale float64) error {
+	if w < 50 || h < 50 {
+		return nil // folded away or not laid out yet
+	}
+	scale = min(max(scale, 1), 2) // sharp on a Retina screen, without frames four times the size
+	v.mu.Lock()
+	same := v.w == int(w) && v.h == int(h) && v.scale == scale
+	v.w, v.h, v.scale = int(w), int(h), scale
+	tab := v.tab
+	v.mu.Unlock()
+	if same || tab == nil {
+		return nil
+	}
+	_ = tab.Call(ctx, "Page.stopScreencast", nil, nil)
+	return v.cast(ctx, tab)
 }
 
 func (v *view) stop() {
@@ -262,6 +381,8 @@ func (v *view) stop() {
 // do carries out one of the pane's actions; w and h are the page's size in CSS pixels.
 func (v *view) do(ctx context.Context, in LiveIn, w, h float64) error {
 	switch in.T {
+	case "size":
+		return v.resize(ctx, in.W, in.H, in.Scale)
 	case "tab":
 		return v.show(ctx, in.ID)
 	case "new":
