@@ -11,6 +11,7 @@ import { store } from '../state';
 import { h, openModal, toast, type Modal } from './dom';
 import { inDesktop } from '../shared/outside';
 import { micWorked, micWorkedBefore } from '../shared/mic-allowed';
+import { guidingPermission, openPermissionGuide, permissionChecked } from '../shared/permission-guide';
 
 interface JobView {
   state: 'queued' | 'running' | 'done' | 'failed' | 'canceled';
@@ -111,8 +112,9 @@ export function setupPanel(focus?: string): SetupPanel {
     if (typeof r === 'string') problem = r;
     else ((state = r), (problem = ''));
     mic = m;
+    if (state) permissionChecked(state.items);
     paint();
-    const fast = state?.busy || state?.items.some((i) => active(i.job));
+    const fast = state?.busy || state?.items.some((i) => active(i.job)) || guidingPermission();
     timer = setTimeout(() => void refresh(), fast ? FAST_MS : SLOW_MS);
   };
   const act = async (path: string, body: Record<string, unknown>) => {
@@ -138,7 +140,11 @@ export function setupPanel(focus?: string): SetupPanel {
     if (admin && !ok) {
       if (running) buttons.push(h('button.btn.small', { type: 'button', onclick: () => void act('/api/setup/cancel', { id: it.id }) }, 'Cancel'));
       else if (it.canInstall && !it.found.blocked) buttons.push(h('button.btn.small.primary', { type: 'button', onclick: () => install([it.id]) }, j?.state === 'failed' ? 'Try again' : 'Install'));
-      if (!running && it.openLabel) buttons.push(h('button.btn.small', { type: 'button', onclick: () => void act('/api/setup/open', { id: it.id }) }, it.openLabel));
+      const open = () => {
+        if (it.kind === 'permission') openPermissionGuide(it.id);
+        void act('/api/setup/open', { id: it.id });
+      };
+      if (!running && it.openLabel) buttons.push(h('button.btn.small', { type: 'button', onclick: open }, it.openLabel));
       if (!running && it.found.blocked) buttons.push(h('span.setup-blocked', {}, `Needs ${it.found.blocked}`));
     }
 

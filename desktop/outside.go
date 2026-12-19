@@ -78,6 +78,21 @@ func onMessage(app func() *application.App) func(application.Window, string, *ap
 			}
 			return
 		}
+		if fromGuide(w, message) {
+			return
+		}
+		if id, ok := wantsGuide(message, from, officeOrigin()); ok {
+			if id == "done" {
+				closeGuide()
+				if w != nil {
+					w.Show()
+					w.Focus()
+				}
+			} else {
+				showGuide(app(), id)
+			}
+			return
+		}
 		if wantsFolders(message, from, officeOrigin()) {
 			pickFolders(app(), w)
 			return
