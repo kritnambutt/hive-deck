@@ -225,3 +225,17 @@ func TestDiagram(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
+
+// The web workflow pins down what its pages show before building, and shows the spec as a page.
+func TestWebAppPinsItsContent(t *testing.T) {
+	w, _ := Find(Builtins(), "web-app")
+	if !strings.Contains(w.Roles[0].Focus, "You decide") || !strings.Contains(w.Roles[0].Focus, "prices") {
+		t.Fatalf("the interview doesn't ask about the content: %q", w.Roles[0].Focus)
+	}
+	if !strings.Contains(w.Roles[1].Focus, "content sheet") || !strings.Contains(w.Roles[1].Focus, "artifact") || w.Roles[1].Approve == nil || !*w.Roles[1].Approve {
+		t.Fatalf("the spec doesn't pin the content or isn't shown for approval: %+v", w.Roles[1])
+	}
+	if w.Guidance == nil || !strings.Contains(*w.Guidance, "nothing is made up while building") {
+		t.Fatalf("guidance: %v", w.Guidance)
+	}
+}
