@@ -13,6 +13,9 @@ func TestVocabulary(t *testing.T) {
 	if got := vocabulary(ParseWords(" ทดสอบ ,Hive  Deck\nREADME.md\n\nทดสอบ,hive deck")); got != "ทดสอบ, Hive Deck, README.md" {
 		t.Errorf("vocabulary = %q", got)
 	}
+	if got := vocabulary([]string{strings.Repeat("ก", maxWord+1), "ทดสอบ"}); got != "ทดสอบ" {
+		t.Errorf("a word over %d letters went: %q", maxWord, got)
+	}
 	var many []string
 	for i := 0; i < 100; i++ {
 		many = append(many, strings.Repeat("ก", 20)+string(rune('a'+i%26))+string(rune('a'+i/26)))

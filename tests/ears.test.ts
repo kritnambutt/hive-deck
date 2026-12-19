@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLOCK, dictionary, Hearing, hearsThai, languageNames, Phrases, RATE, resample, setDictionary, wav } from '../src/client/ui/ears.js';
+import { addWord, BLOCK, DICTIONARY_MAX, dictionary, Hearing, hearsThai, languageNames, Phrases, RATE, removeWord, resample, WORD_MAX, wav } from '../src/client/ui/ears.js';
 
 const quiet = () => new Float32Array(BLOCK).fill(0.001);
 const loud = () => Float32Array.from({ length: BLOCK }, (_, i) => 0.2 * Math.sin(i / 3));
@@ -90,7 +90,7 @@ test('Typhoon Whisper is offered only where the office listens for Thai', () => 
   assert.equal(hearsThai({ ...st, languages: ['ja', 'en'] }), false);
 });
 
-test('the dictionary keeps each word once, one a line or separated by commas', () => {
+test('the dictionary adds a word at a time, newest first, each once, and takes one out', () => {
   const store = new Map<string, string>();
   const was = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', {
@@ -99,9 +99,17 @@ test('the dictionary keeps each word once, one a line or separated by commas', (
   });
   try {
     assert.deepEqual(dictionary(), []);
-    setDictionary(' ทดสอบ\nHive   Deck, README.md\n\nทดสอบ');
-    assert.deepEqual(dictionary(), ['ทดสอบ', 'Hive Deck', 'README.md']);
-    setDictionary('  \n');
+    assert.equal(addWord('  '), 'empty');
+    assert.equal(addWord(' ทดสอบ '), 'added');
+    assert.equal(addWord('Hive   Deck'), 'added');
+    assert.equal(addWord('hive deck'), 'have');
+    assert.equal(addWord('ก'.repeat(WORD_MAX + 1)), 'long');
+    assert.deepEqual(dictionary(), ['Hive Deck', 'ทดสอบ']);
+    removeWord('Hive Deck');
+    assert.deepEqual(dictionary(), ['ทดสอบ']);
+    for (let i = 1; i < DICTIONARY_MAX; i++) assert.equal(addWord(`w${i}`), 'added');
+    assert.equal(addWord('one more'), 'full');
+    for (const w of dictionary()) removeWord(w);
     assert.deepEqual(dictionary(), []);
     assert.equal(store.size, 0, 'an empty dictionary is forgotten');
   } finally {

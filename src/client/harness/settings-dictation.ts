@@ -3,10 +3,11 @@
 
 import { h } from '../ui/dom';
 import { chooseMic, chosenMic, mics, type Mic } from '../ui/micwave';
-import { dictionary, earsStatus, hearsThai, languageNames, setDictionary, setThai, setTidy, thaiOn, tidyOn, type EarsStatus } from '../ui/ears';
+import { earsStatus, hearsThai, languageNames, setThai, setTidy, thaiOn, tidyOn, type EarsStatus } from '../ui/ears';
 import { speechSupport } from '../ui/speech';
 import { dictationLanguage, languages, setLanguage, type Language } from '../ui/dictate';
 import { dropdown } from './choice';
+import { dictionaryRows } from './settings-dictionary';
 
 /** What it has read so far: undefined until asked, then kept until Settings closes. */
 let read: { mics?: Mic[]; ears?: EarsStatus | null } = {};
@@ -42,18 +43,6 @@ export function dictationPane(repaint: () => void, toSetup: () => void): (HTMLEl
     ...(ears?.ready ? dictionaryRows() : []),
     ...(ears?.ready && ears.thai && hearsThai(ears) ? thaiRows(ears, repaint, toSetup) : []),
     ...(ears?.ready && ears.tidy ? tidyRows(ears, repaint, toSetup) : []),
-  ];
-}
-
-/** Words to get right, which go to Whisper with every phrase (internal/voice/words.go). */
-function dictionaryRows(): HTMLElement[] {
-  const box = h('textarea', { rows: 4, spellcheck: 'false', placeholder: 'ทดสอบ\nHive Deck\nREADME.md', 'aria-label': 'Dictionary' }) as HTMLTextAreaElement;
-  box.value = dictionary().join('\n');
-  box.addEventListener('input', () => setDictionary(box.value));
-  return [
-    h('h3', {}, 'Dictionary'),
-    box,
-    h('p.hx-set-note', {}, 'Words dictation should get right, one a line: Thai words it mishears, names, files. Whisper gets them with every phrase, so it knows how they’re written. Kept in this browser.'),
   ];
 }
 

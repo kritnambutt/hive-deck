@@ -10,10 +10,13 @@ import (
 // model is told how words are written (ChatGPT's dictation sends its dictionary the same way, as
 // keywords with the sound). It biases the words Whisper picks; it doesn't change what you said.
 
-// maxWords and maxVocabulary keep the dictionary to a part of Whisper's prompt (224 tokens, of
-// which what was said before takes up to 200 letters).
+// maxWords and maxWord are the dictionary's limits as Settings shows them (100 words of up to 50
+// letters); maxVocabulary keeps the words that go with a phrase to a part of Whisper's prompt (224
+// tokens, of which what was said before takes up to 200 letters), so only the first of a long
+// dictionary go: the page sends the newest first.
 const (
-	maxWords      = 40
+	maxWords      = 100
+	maxWord       = 50
 	maxVocabulary = 300
 )
 
@@ -28,7 +31,7 @@ func vocabulary(words []string) string {
 			continue
 		}
 		size := utf8.RuneCountInString(w) + 2
-		if n+size > maxVocabulary {
+		if size-2 > maxWord || n+size > maxVocabulary {
 			continue
 		}
 		seen[strings.ToLower(w)] = true

@@ -109,7 +109,7 @@ export async function earsStatus(): Promise<EarsStatus | undefined> {
 
 const WORDS_KEY = 'hive-deck.dictation.words';
 
-/** The person's dictionary: words dictation should get right, a word or phrase a line. */
+/** The person's dictionary: words and phrases dictation should get right, newest first. */
 export function dictionary(): string[] {
   try {
     const list = JSON.parse(localStorage.getItem(WORDS_KEY) ?? '[]') as unknown;
@@ -119,15 +119,42 @@ export function dictionary(): string[] {
   }
 }
 
-/** Keeps the words typed in Settings › Dictation (one a line, or separated by commas). */
-export function setDictionary(text: string) {
-  const words = [...new Set(text.split(/[\n,]/).map((w) => w.trim().replace(/\s+/g, ' ')).filter(Boolean))];
+/** How many words the dictionary holds, and how long each can be (letters, after tidying the spaces). */
+export const DICTIONARY_MAX = 100;
+export const WORD_MAX = 50;
+
+function keep(words: string[]) {
   try {
     if (words.length) localStorage.setItem(WORDS_KEY, JSON.stringify(words));
     else localStorage.removeItem(WORDS_KEY);
   } catch {
     // It holds for this page only.
   }
+}
+
+/** A word as the dictionary keeps it: trimmed, one space between words, composed (NFC). */
+export function tidyWord(word: string): string {
+  return word.normalize('NFC').trim().replace(/\s+/g, ' ');
+}
+
+/**
+ * Adds a word or phrase to the top of the dictionary (the newest go to Whisper first): 'added', or
+ * why not.
+ */
+export function addWord(word: string): 'added' | 'empty' | 'long' | 'have' | 'full' {
+  const w = tidyWord(word);
+  if (!w) return 'empty';
+  if ([...w].length > WORD_MAX) return 'long';
+  const words = dictionary();
+  if (words.some((x) => x.toLowerCase() === w.toLowerCase())) return 'have';
+  if (words.length >= DICTIONARY_MAX) return 'full';
+  keep([w, ...words]);
+  return 'added';
+}
+
+/** Takes a word out of the dictionary. */
+export function removeWord(word: string) {
+  keep(dictionary().filter((x) => x !== word));
 }
 
 /** The steps a phrase takes besides Whisper, as the office's query: Typhoon Whisper, fixing words. */
