@@ -164,7 +164,7 @@ func (e *Ears) startTidy(ctx context.Context) (base, key string, err error) {
 		}
 		t.mu.Unlock()
 	}()
-	err = e.waitUp(ctx, base, exited)
+	err = waitUp(ctx, e.client(), base, exited)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.starting = nil

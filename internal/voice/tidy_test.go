@@ -61,7 +61,7 @@ func TestTidyFixesMisheardWords(t *testing.T) {
 	if st := e.Status().Tidy; st.Ready {
 		t.Errorf("tidy ready with nothing set up: %+v", st)
 	}
-	heard, err := e.Hear(ctx, wav(12000), "", true)
+	heard, err := e.Hear(ctx, wav(12000), "", Options{Tidy: true})
 	if err != nil || heard.Text != "ทะสอบ" || !strings.Contains(heard.TidyError, "Settings › Setup") {
 		t.Errorf("heard %+v, %v", heard, err)
 	}
@@ -70,7 +70,7 @@ func TestTidyFixesMisheardWords(t *testing.T) {
 	if st := e.Status().Tidy; !st.Ready {
 		t.Fatalf("tidy status %+v", st)
 	}
-	heard, err = e.Hear(ctx, wav(12000), "", true)
+	heard, err = e.Hear(ctx, wav(12000), "", Options{Tidy: true})
 	if err != nil || heard.Text != "ทดสอบ" || heard.Heard != "ทะสอบ" || heard.TidyError != "" {
 		t.Errorf("heard %+v, %v", heard, err)
 	}
@@ -78,7 +78,7 @@ func TestTidyFixesMisheardWords(t *testing.T) {
 		t.Error("llama-server isn't running after a phrase")
 	}
 	// Without asking, no fix.
-	if heard, _ = e.Hear(ctx, wav(12000), "", false); heard.Text != "ทะสอบ" {
+	if heard, _ = e.Hear(ctx, wav(12000), "", Options{}); heard.Text != "ทะสอบ" {
 		t.Errorf("heard %+v", heard)
 	}
 	// An answer instead of a fix is thrown away.

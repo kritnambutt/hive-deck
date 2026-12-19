@@ -17,6 +17,38 @@ export interface EarsStatus {
   languages?: string[];
   /** The small model that fixes misheard words (internal/voice/tidy.go). */
   tidy?: { ready: boolean; server: string; model: string; running: boolean; error?: string };
+  /** Typhoon Whisper, which hears the Thai phrases (internal/voice/thai.go); model is "" until Setup makes it. */
+  thai?: { model: string; running: boolean; error?: string };
+}
+
+const THAI_KEY = 'hive-deck.dictation.thai';
+
+/** Whether Thai phrases go to Typhoon Whisper once it's set up: on unless the person turned it off. */
+export function thaiOn(): boolean {
+  try {
+    return localStorage.getItem(THAI_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export function setThai(on: boolean) {
+  try {
+    if (on) localStorage.removeItem(THAI_KEY);
+    else localStorage.setItem(THAI_KEY, '0');
+  } catch {
+    // It holds for this page only.
+  }
+}
+
+/** Whether the office listens for Thai (or for any language), so Typhoon Whisper has a use. */
+export function hearsThai(st: EarsStatus | undefined): boolean {
+  return !st?.languages?.length || st.languages.includes('th');
+}
+
+/** Sends Thai phrases to Typhoon Whisper only where it's on and set up. */
+function thaiing(): boolean {
+  return thaiOn() && !!known?.thai?.model && hearsThai(known);
 }
 
 const TIDY_KEY = 'hive-deck.dictation.tidy';
@@ -75,9 +107,17 @@ export async function earsStatus(): Promise<EarsStatus | undefined> {
   }
 }
 
-/** Starts whisper-server (and the model that fixes words, when that's on) ahead of the first phrase. */
+/** The steps a phrase takes besides Whisper, as the office's query: Typhoon Whisper, fixing words. */
+function steps(q = new URLSearchParams()): URLSearchParams {
+  if (thaiing()) q.set('thai', '1');
+  if (tidying()) q.set('tidy', '1');
+  return q;
+}
+
+/** Starts whisper-server (and Typhoon Whisper and the model that fixes words, when they're on) ahead of the first phrase. */
 export function warmEars() {
-  void fetch(`/api/voice/warm${tidying() ? '?tidy=1' : ''}`, { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
+  const q = steps();
+  void fetch(`/api/voice/warm${q.size ? `?${q}` : ''}`, { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
 }
 
 /** The rate Whisper hears at, and the length of one block the pause finder looks at (20 ms). */
@@ -209,7 +249,7 @@ const hearFromOffice: Hear = async (clip, before) => {
   try {
     const q = new URLSearchParams();
     if (before) q.set('before', before.slice(-BEFORE));
-    if (tidying()) q.set('tidy', '1');
+    steps(q);
     const r = await fetch(`/api/voice/hear${q.size ? `?${q}` : ''}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'audio/wav' }, body: clip as BodyInit });
     const body = (await r.json()) as { text?: string; error?: string; heard?: string; tidyError?: string };
     // What the fix step changed, or why it couldn't, for anyone checking it in the console.

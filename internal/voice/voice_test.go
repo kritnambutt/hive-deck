@@ -27,7 +27,7 @@ func TestMain(m *testing.M) {
 
 // fakeWhisper answers as whisper-server does: /health, and /inference with a phrase in Thai.
 func fakeWhisper(args []string) {
-	var port, prefix, lang string
+	var port, prefix, lang, model string
 	for i := 0; i < len(args)-1; i++ {
 		switch args[i] {
 		case "--port":
@@ -36,13 +36,17 @@ func fakeWhisper(args []string) {
 			prefix = args[i+1]
 		case "-l":
 			lang = args[i+1]
+		case "-m":
+			model = args[i+1]
 		}
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc(prefix+"/health", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, `{"status":"ok"}`) })
 	mux.HandleFunc(prefix+"/inference", func(w http.ResponseWriter, r *http.Request) {
 		f, head, err := r.FormFile("file")
-		if err != nil || r.FormValue("response_format") != "verbose_json" || lang != "auto" {
+		// Typhoon Whisper (thai.go) starts in Thai, Whisper itself guessing.
+		typhoon := strings.Contains(model, "typhoon")
+		if err != nil || r.FormValue("response_format") != "verbose_json" || (lang != "auto" && !(typhoon && lang == "th")) {
 			http.Error(w, "bad request", 400)
 			return
 		}
@@ -50,6 +54,9 @@ func fakeWhisper(args []string) {
 		l, prompt := r.FormValue("language"), r.FormValue("prompt")
 		if log := os.Getenv("FAKE_WHISPER_LOG"); log != "" {
 			lf, _ := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+			if typhoon {
+				fmt.Fprint(lf, "typhoon ")
+			}
 			fmt.Fprintf(lf, "%s detect=%s noprobs=%s prompt=%s\n", l, r.FormValue("detect_language"), r.FormValue("no_language_probabilities"), prompt)
 			lf.Close()
 		}
@@ -65,6 +72,10 @@ func fakeWhisper(args []string) {
 		}
 		indonesian := `{"id":0.41,"ms":0.22,"th":0.19,"ja":0.08,"en":0.05}`
 		switch {
+		case typhoon && (l != "th" || strings.HasPrefix(prompt, prompts["th"])):
+			http.Error(w, "Typhoon Whisper hears only Thai, with no Whisper prompt", 400)
+		case typhoon:
+			said("thai", " ทดสอบ หนึ่ง สอง", "{}")
 		case l == "th" && !strings.HasPrefix(prompt, prompts["th"]):
 			http.Error(w, "no prompt for Thai", 400)
 		case l == "th" && head.Size == 44+12000*2:
@@ -78,6 +89,8 @@ func fakeWhisper(args []string) {
 			said("thai", " อยากได้ประมาณว่า", "{}")
 		case l == "auto" && short:
 			said("indonesian", " Aman banget.", indonesian)
+		case head.Size == 44+20000*2 && (l == "auto" || l == "en"):
+			said("english", " Open the README.", `{"en":0.91,"th":0.04}`)
 		case l == "auto" || l == "th":
 			said("thai", " เปิด Safari [BLANK_AUDIO] แล้วหา test\n", `{"th":0.92,"en":0.03}`)
 		case l == "ja":
@@ -113,10 +126,10 @@ func TestStatusSaysWhatsMissing(t *testing.T) {
 	if s.Ready || s.Server != "" || s.Model != "" {
 		t.Errorf("status %+v", s)
 	}
-	if _, err := e.Hear(context.Background(), wav(10), "", false); err == nil || !strings.Contains(err.Error(), "Settings › Setup") {
+	if _, err := e.Hear(context.Background(), wav(10), "", Options{}); err == nil || !strings.Contains(err.Error(), "Settings › Setup") {
 		t.Errorf("hearing with no server: %v", err)
 	}
-	if _, err := e.Hear(context.Background(), []byte("not a wav"), "", false); err == nil {
+	if _, err := e.Hear(context.Background(), []byte("not a wav"), "", Options{}); err == nil {
 		t.Error("heard something that isn't a WAV")
 	}
 }
@@ -132,7 +145,7 @@ func TestHearsAPhraseThroughWhisperServer(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	heard, err := e.Hear(ctx, wav(16000), "", false)
+	heard, err := e.Hear(ctx, wav(16000), "", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +156,7 @@ func TestHearsAPhraseThroughWhisperServer(t *testing.T) {
 		t.Error("the server isn't running after a phrase")
 	}
 	// Its paths are all under a secret, so other programs on the computer can't use it.
-	resp, err := http.Get(strings.Split(e.base, "/")[0] + "//" + strings.Split(e.base, "/")[2] + "/health")
+	resp, err := http.Get(strings.Split(e.main.base, "/")[0] + "//" + strings.Split(e.main.base, "/")[2] + "/health")
 	if err == nil {
 		resp.Body.Close()
 		if resp.StatusCode == 200 {
@@ -179,7 +192,7 @@ func TestHearsAgainInTheLanguagesItListensFor(t *testing.T) {
 	if got := e.Status().Languages; strings.Join(got, ",") != "th,en" {
 		t.Errorf("listens for %v", got)
 	}
-	heard, err := e.Hear(ctx, wav(8000), "", false)
+	heard, err := e.Hear(ctx, wav(8000), "", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +203,7 @@ func TestHearsAgainInTheLanguagesItListensFor(t *testing.T) {
 		t.Errorf("asked whisper-server %q", got)
 	}
 	// A guess that's one of them stands, in one pass.
-	if heard, err = e.Hear(ctx, wav(16000), "", false); err != nil || heard.Text != "เปิด Safari แล้วหา test" {
+	if heard, err = e.Hear(ctx, wav(16000), "", Options{}); err != nil || heard.Text != "เปิด Safari แล้วหา test" {
 		t.Errorf("heard %+v, %v", heard, err)
 	}
 	if got := asked(); len(got) != 1 {
@@ -199,10 +212,10 @@ func TestHearsAgainInTheLanguagesItListensFor(t *testing.T) {
 
 	// What was said before goes with the phrase, and helps it with a word it would mishear.
 	e = newEars(t, map[string]string{ServerEnv: exe, ModelEnv: model, LanguagesEnv: "th"})
-	if heard, err = e.Hear(ctx, wav(12000), "", false); err != nil || heard.Text != "ทะสอบ" {
+	if heard, err = e.Hear(ctx, wav(12000), "", Options{}); err != nil || heard.Text != "ทะสอบ" {
 		t.Errorf("heard %+v, %v", heard, err)
 	}
-	if heard, err = e.Hear(ctx, wav(12000), "ทดสอบ ทดสอบ", false); err != nil || heard.Text != "ทดสอบ" {
+	if heard, err = e.Hear(ctx, wav(12000), "ทดสอบ ทดสอบ", Options{}); err != nil || heard.Text != "ทดสอบ" {
 		t.Errorf("heard %+v, %v", heard, err)
 	}
 	if got := asked(); len(got) != 2 || !strings.HasSuffix(got[1], " ทดสอบ ทดสอบ") {
@@ -211,7 +224,7 @@ func TestHearsAgainInTheLanguagesItListensFor(t *testing.T) {
 
 	// With more than one besides English, it asks Whisper which of them is likeliest.
 	e = newEars(t, map[string]string{ServerEnv: exe, ModelEnv: model, LanguagesEnv: "ja,th,en"})
-	if heard, err = e.Hear(ctx, wav(8000), "", false); err != nil || heard.Text != "อยากได้ประมาณว่า" {
+	if heard, err = e.Hear(ctx, wav(8000), "", Options{}); err != nil || heard.Text != "อยากได้ประมาณว่า" {
 		t.Errorf("heard %+v, %v", heard, err)
 	}
 	if got := asked(); len(got) != 3 || got[1] != "auto detect=true noprobs=false prompt=" {
@@ -221,13 +234,13 @@ func TestHearsAgainInTheLanguagesItListensFor(t *testing.T) {
 	// With every language allowed, Whisper's guess stands, wrong as it is.
 	e = newEars(t, map[string]string{ServerEnv: exe, ModelEnv: model, LanguagesEnv: "auto"})
 	e.Spoken = func() []string { return []string{"th"} }
-	if heard, err = e.Hear(ctx, wav(8000), "", false); err != nil || heard.Text != "Aman banget." {
+	if heard, err = e.Hear(ctx, wav(8000), "", Options{}); err != nil || heard.Text != "Aman banget." {
 		t.Errorf("heard %+v, %v", heard, err)
 	}
 
 	// One language set: no guessing at all.
 	e = newEars(t, map[string]string{ServerEnv: exe, ModelEnv: model, LanguagesEnv: "th"})
-	if heard, err = e.Hear(ctx, wav(8000), "", false); err != nil || heard.Text != "อยากได้ประมาณว่า" {
+	if heard, err = e.Hear(ctx, wav(8000), "", Options{}); err != nil || heard.Text != "อยากได้ประมาณว่า" {
 		t.Errorf("heard %+v, %v", heard, err)
 	}
 }

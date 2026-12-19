@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLOCK, Hearing, languageNames, Phrases, RATE, resample, wav } from '../src/client/ui/ears.js';
+import { BLOCK, Hearing, hearsThai, languageNames, Phrases, RATE, resample, wav } from '../src/client/ui/ears.js';
 
 const quiet = () => new Float32Array(BLOCK).fill(0.001);
 const loud = () => Float32Array.from({ length: BLOCK }, (_, i) => 0.2 * Math.sin(i / 3));
@@ -81,4 +81,11 @@ test('names the languages Whisper listens for', () => {
   assert.equal(languageNames(['th'], 'en'), 'Thai');
   assert.equal(languageNames([], 'en'), '');
   assert.equal(languageNames(undefined, 'en'), '');
+});
+
+test('Typhoon Whisper is offered only where the office listens for Thai', () => {
+  const st = { ready: true, server: 's', model: 'm', running: false };
+  assert.equal(hearsThai({ ...st, languages: ['th', 'en'] }), true);
+  assert.equal(hearsThai({ ...st, languages: [] }), true, 'any language');
+  assert.equal(hearsThai({ ...st, languages: ['ja', 'en'] }), false);
 });
