@@ -1,6 +1,6 @@
 // The harness (/harness): the office as a desktop app for running agents, without the 3D. Every
-// project down the side with its sessions (workers), the one you pick open on the right in its
-// terminal, and with none open, a box to start a new one. Settings has the default worker, the
+// project down the side with its sessions (workers), the one you pick open on the right as a chat
+// (chat/pane.ts; its terminal a click away), and with none open, a box to start a new one. Settings has the default worker, the
 // office's prompts, and the rules, skills and MCP servers every session gets. Light or dark: theme.ts.
 
 import './harness.css';
@@ -35,6 +35,7 @@ import { installPanels } from './panels';
 import { installMoreMenu } from './more-menu';
 import { artifactCount, artifactsView } from './artifacts';
 import { checkSetup } from '../ui/setup';
+import { closeChat, openChat, openChatFor } from './chat/pane';
 
 const saved = loadProfile();
 store.profile = { name: saved?.name ?? 'Guest', color: saved?.color ?? AVATAR_COLORS[1], look: saved?.look ?? randomLook() };
@@ -48,14 +49,14 @@ const arts = artifactsView(main, artCount);
 
 /** The session open on the right. */
 let selected: string | null = null;
-/** A session just started from the composer: its desk, to open its terminal once it's there. */
+/** A session just started from the composer: its desk, to open its chat once it's there. */
 let starting: string | null = null;
 
 // The sides fold away; the right one shows the open session's log, the browser and the artifacts (panels.ts).
 const panels = installPanels({
   selected: () => selected,
   openArtifact: (id?: string) => {
-    closeTerminal();
+    closePane();
     arts.show(id);
   },
 });
@@ -82,13 +83,28 @@ function open(id: string) {
     net.send({ t: 'worker.resume', workerId: id });
   }
   selected = id;
-  openTerminal(net, id, () => openChanges(net, id, () => open(id)), undefined, { dock, theme: terminalTheme() });
+  closeTerminal();
+  openChat(net, id, { dock, onChanges: () => openChanges(net, id, () => open(id)), onTerminal: () => terminal(id) });
   showing();
 }
 
-/** Back to the composer: the pane's terminal was hidden or closed. */
+/** Swaps a session's chat in the pane for its terminal, for a menu the chat can't answer. */
+function terminal(id: string) {
+  closeChat();
+  selected = id;
+  openTerminal(net, id, () => openChanges(net, id, () => open(id)), undefined, { dock, theme: terminalTheme(), back: () => open(id) });
+  showing();
+}
+
+/** Whatever session is open in the pane, its chat or its terminal, closed: it keeps running. */
+function closePane() {
+  closeChat();
+  closeTerminal();
+}
+
+/** Back to the composer: the pane's chat or terminal was hidden or closed. */
 function closed() {
-  if (selected && openTerminalFor() === selected) return;
+  if (selected && (openTerminalFor() === selected || openChatFor() === selected)) return;
   selected = null;
   showing();
 }
@@ -122,7 +138,7 @@ net.onMessage((msg) => {
         const to = store.floors.find((f) => !f.cloning);
         if (to) net.send({ t: 'floor.go', floor: to.id });
       }
-      // After a reconnect the office has forgotten which terminal was open.
+      // After a reconnect the office has forgotten which terminal was open (a chat attaches only for a key).
       const id = openTerminalFor();
       if (id && store.workers.has(id)) net.send({ t: 'worker.attach', workerId: id });
       const watching = openChangesFor();
@@ -141,7 +157,7 @@ net.onMessage((msg) => {
 store.on('floors', render);
 store.on('floor', () => {
   // Another floor: the session open was on the one you left.
-  if (selected && !store.workers.has(selected)) closeTerminal();
+  if (selected && !store.workers.has(selected)) closePane();
   inspectRun(net);
   compose.render();
   render();
@@ -159,7 +175,7 @@ store.on('workers', () => {
     }
   }
   // The open one went home.
-  if (selected && !store.workers.has(selected)) closeTerminal();
+  if (selected && !store.workers.has(selected)) closePane();
   render();
 });
 // "3m ago" moves on by itself.
@@ -169,7 +185,7 @@ setInterval(render, 30_000);
 function boardActions(): BoardActions {
   const toComposer = (text: string, issue?: number) => {
     closeAllModals();
-    closeTerminal();
+    closePane();
     compose.fill(text, issue);
   };
   return {
@@ -211,7 +227,7 @@ $('hx-guide').addEventListener('click', () => openGuide());
 installSettings(net);
 $('hx-new').addEventListener('click', () => {
   arts.hide();
-  closeTerminal();
+  closePane();
   history.replaceState(null, '', location.pathname);
   compose.focus();
 });

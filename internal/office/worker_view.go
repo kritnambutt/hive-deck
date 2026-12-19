@@ -46,7 +46,12 @@ func (o *Office) serveConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var chat convo.Chat
+	want := r.URL.Query().Get("mark")
 	if file, format := f.workers.Conversation(id); file != "" {
+		if m := convo.MarkOf(file); want != "" && m == want {
+			httpapi.Send(w, http.StatusOK, map[string]any{"same": true, "mark": m})
+			return
+		}
 		var err error
 		if chat, err = convo.Read(file, format); err != nil && len(chat.Messages) == 0 {
 			chat = convo.FromLog(f.workers.Journal().Tail(id, 2000))
@@ -54,7 +59,7 @@ func (o *Office) serveConversation(w http.ResponseWriter, r *http.Request) {
 	} else {
 		chat = convo.FromLog(f.workers.Journal().Tail(id, 2000))
 	}
-	if m := r.URL.Query().Get("mark"); m != "" && m == chat.Mark {
+	if want != "" && want == chat.Mark {
 		httpapi.Send(w, http.StatusOK, map[string]any{"same": true, "mark": chat.Mark})
 		return
 	}

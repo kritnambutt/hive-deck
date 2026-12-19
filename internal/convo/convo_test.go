@@ -115,3 +115,75 @@ func TestFromLog(t *testing.T) {
 		t.Fatalf("asks: %s", got)
 	}
 }
+
+func states(ms []Message) string {
+	var b strings.Builder
+	for _, m := range ms {
+		if m.Role == Step {
+			b.WriteString(m.Tool + "=" + m.State + "|")
+		}
+	}
+	return b.String()
+}
+
+func TestClaudeStepStates(t *testing.T) {
+	file := write(t,
+		`{"type":"user","message":{"role":"user","content":"Go"}}`,
+		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"a","name":"Bash","input":{"command":"ls"}},{"type":"tool_use","id":"b","name":"Read","input":{"file_path":"/x"}},{"type":"tool_use","id":"c","name":"Task","input":{"description":"look around"}}]}}`,
+		`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"a","content":"ok"},{"type":"tool_result","tool_use_id":"b","is_error":true,"content":"no such file"}]}}`,
+	)
+	chat, _ := Read(file, Claude)
+	if got := states(chat.Messages); got != "Bash=done|Read=failed|Task=running|" {
+		t.Fatalf("got %s", got)
+	}
+	// A new prompt before it answered: it was cut short. Something said after: it finished.
+	file = write(t,
+		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"a","name":"Bash","input":{}}]}}`,
+		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Done"}]}}`,
+		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"b","name":"Bash","input":{}}]}}`,
+		`{"type":"user","message":{"role":"user","content":"Stop that"}}`,
+	)
+	chat, _ = Read(file, Claude)
+	if got := states(chat.Messages); got != "Bash=done|Bash=stopped|" {
+		t.Fatalf("got %s", got)
+	}
+}
+
+func TestCodexStepStates(t *testing.T) {
+	file := write(t,
+		`{"type":"event_msg","payload":{"type":"user_message","message":"Test it"}}`,
+		`{"type":"response_item","payload":{"type":"function_call","name":"shell","call_id":"1","arguments":"{\"command\":[\"bash\",\"-lc\",\"go test\"]}"}}`,
+		`{"type":"event_msg","payload":{"type":"exec_command_end","call_id":"1","exit_code":1}}`,
+		`{"type":"response_item","payload":{"type":"function_call_output","call_id":"1","output":"FAIL"}}`,
+		`{"type":"response_item","payload":{"type":"function_call","name":"shell","call_id":"2","arguments":"{\"command\":[\"ls\"]}"}}`,
+		`{"type":"response_item","payload":{"type":"function_call_output","call_id":"2","output":"x"}}`,
+		`{"type":"response_item","payload":{"type":"function_call","name":"apply_patch","call_id":"3","arguments":"{}"}}`,
+	)
+	chat, _ := Read(file, Codex)
+	if got := states(chat.Messages); got != "shell=failed|shell=done|apply_patch=running|" {
+		t.Fatalf("got %s", got)
+	}
+}
+
+func TestLogStepStates(t *testing.T) {
+	no := false
+	chat := FromLog([]events.Event{
+		{Seq: 1, Kind: events.Prompt, Text: "Go"},
+		{Seq: 2, Kind: events.ToolStart, Tool: "Bash", Call: "a"},
+		{Seq: 3, Kind: events.ToolStart, Tool: "Read"},
+		{Seq: 4, Kind: events.ToolStart, Tool: "Grep", Call: "c"},
+		{Seq: 5, Kind: events.ToolEnd, Tool: "Bash", Call: "a", OK: &no},
+		{Seq: 6, Kind: events.ToolEnd, Tool: "Read"},
+	})
+	if got := states(chat.Messages); got != "Bash=failed|Read=done|Grep=running|" {
+		t.Fatalf("got %s", got)
+	}
+	chat = FromLog([]events.Event{
+		{Seq: 1, Kind: events.Prompt, Text: "Go"},
+		{Seq: 2, Kind: events.ToolStart, Tool: "Bash", Call: "a"},
+		{Seq: 3, Kind: events.Interrupt},
+	})
+	if got := states(chat.Messages); got != "Bash=stopped|" {
+		t.Fatalf("interrupted: %s", got)
+	}
+}
