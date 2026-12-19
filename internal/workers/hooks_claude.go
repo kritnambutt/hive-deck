@@ -189,6 +189,7 @@ func claudeHook(h handle, event string, payload any) bool {
 	case "Notification":
 		notified(h, jget(payload, "notification_type"), now)
 	case "Stop":
+		keepAnswer(h, jget(payload, "last_assistant_message"), now)
 		h.SetStatus("done")
 	}
 	return true

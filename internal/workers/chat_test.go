@@ -70,4 +70,14 @@ func TestChatConfigureAndAnswer(t *testing.T) {
 		w, _ := m.Get(info.Id)
 		return deref(w.Activity) == "Calm"
 	})
+
+	// Its Stop hook hands over what it said last: kept for its chat, a blank one changes nothing.
+	m.HandleHook("claude", info.Id, token, "Stop", map[string]any{"session_id": "s1", "last_assistant_message": "  Done: dark style, https://example.com/page \n"})
+	if text, at := m.LastAnswer(info.Id); text != "Done: dark style, https://example.com/page" || at == 0 {
+		t.Fatalf("last answer not kept: %q %d", text, at)
+	}
+	m.HandleHook("claude", info.Id, token, "Stop", map[string]any{"session_id": "s1", "last_assistant_message": " "})
+	if text, _ := m.LastAnswer(info.Id); text != "Done: dark style, https://example.com/page" {
+		t.Fatalf("a blank answer replaced it: %q", text)
+	}
 }
