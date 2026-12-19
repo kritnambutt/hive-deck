@@ -47,6 +47,14 @@ the Go office running behind it. It is built with [Wails](https://wails.io) v3 a
   office like in a browser. The page asks with `hive-deck:pick-files`
   (`src/client/shared/native-files.ts`, same checks as above) and the app (`desktop/files.go`)
   hands the chosen paths back.
+- **Guides you through macOS's permissions.** No app can switch Accessibility or Screen Recording
+  on for itself: only the person can, in System Settings. When **Settings › Setup › Allow** asks for
+  one, the page sends `hive-deck:permission-guide:accessibility` (or `screen-recording`), same
+  checks as above (`src/client/shared/permission-guide.ts`), and the app (`desktop/guide.go`)
+  floats a small window at the left of the screen, above System Settings, with the steps and Hive
+  Deck to drag into the list (a click shows it in Finder instead). Setup checks every second
+  meanwhile; once macOS allows it, the page sends `hive-deck:permission-guide:done`, the guide closes
+  and the app's window comes to the front.
 - **Settings in one place.** **Hive Deck › Settings…** (⌘,) opens the harness's Settings from
   anywhere in the window, the same as **Settings** at the foot of the side.
 - **Keeps it running.** If the office stops by itself the window says so and starts it again, a
