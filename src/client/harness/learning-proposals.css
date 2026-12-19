@@ -25,3 +25,7 @@
 .hx-talk-line.you { align-self: flex-end; background: var(--surface-2); }
 .hx-talk-line.learning { align-self: flex-start; border: 1px solid var(--line); }
 .hx-talk-who { font-size: 11px; color: var(--fg-2); font-weight: 600; }
+/* Its 🎤 sits left of Send, as in the composer, and its menu opens upward. */
+.hx-talk-bar .dictate-controls { position: static; display: flex; align-items: center; gap: 0; }
+.hx-talk-bar .dictate-menu { top: auto; bottom: calc(100% + 6px); }
+.hx-talk .dictate-field textarea { padding-right: 0; }
