@@ -20,7 +20,7 @@ func TestWanGetsItsFlagsAndLeavesOutWhatsEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Join(args, " ")
-	for _, want := range []string{"/bin/" + WanCommand, "--prompt a cat on a roof", "--num-frames 81", "--steps 12", "--width 864", "--height 480", "--output-path /tmp/c.mp4",
+	for _, want := range []string{"/bin/" + WanCommand, "--prompt a cat on a roof", "--num-frames 81", "--steps 12", "--width 864", "--height 480", "--tiling aggressive --output-path /tmp/c.mp4",
 		// Wan's own negative goes even when no --negative is given: it's what keeps clips moving.
 		"--negative-prompt " + WanNegative} {
 		if !strings.Contains(got, want) {

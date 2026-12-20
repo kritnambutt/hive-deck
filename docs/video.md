@@ -18,8 +18,10 @@ It makes 720p clips of up to 5 seconds, without sound, free and offline. It is s
 an M4 Pro with 24 GB, a 4-second 720p clip at 10 steps took 51 minutes (36 denoising, 15 decoding),
 because Wan needs more memory than that and the Mac swaps. So agents draft first with
 `--quality draft`, which makes the clip at about 480p (`864x480`, or `480x864` standing up) with 12
-steps, and make the keeper at the size they asked with `normal` (20 steps) or `best` (40). Quit
-other big apps while a clip is being made. Removing the preset's items takes the weights and
+steps, and make the keeper at the size they asked with `normal` (20 steps) or `best` (40). A
+4-second draft took 26 minutes on that Mac (16 denoising, 10 decoding) and moves. The office decodes
+in small tiles (`--tiling aggressive`), which took the most memory a clip uses from 35.7 GB to
+19.7 GB and decoding about a quarter faster. Quit other big apps while a clip is being made. Removing the preset's items takes the weights and
 mlx-video away again.
 
 Wan 2.2's own negative prompt (a Chinese one that keeps out still, motionless pictures, among other

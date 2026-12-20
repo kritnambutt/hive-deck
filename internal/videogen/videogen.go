@@ -103,7 +103,8 @@ func builtin(e Env) []Generator {
 		Why: "Text or a picture to 720p video, no sound, free. Slow on a laptop: draft at about 480p first.",
 		Command: []string{e.look(WanCommand), "--model-dir", WanModel(e.DataDir), "--prompt", "{prompt}", "--negative-prompt", "{negative}",
 			"--image", "{image}", "--width", "{width}", "--height", "{height}", "--num-frames", "{frames}", "--steps", "{steps}",
-			"--seed", "{seed}", "--output-path", "{out}"},
+			// Smaller VAE tiles: auto's peaked at 35.7 GB on a 24 GB Mac, aggressive at 19.7 GB.
+			"--seed", "{seed}", "--tiling", "aggressive", "--output-path", "{out}"},
 	}
 	switch {
 	case wan.Command[0] == "":
