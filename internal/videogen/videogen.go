@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -54,6 +55,8 @@ type Generator struct {
 	Local bool `json:"local,omitempty"`
 	// FPS is the frames a second it makes (for {frames}); 24 when 0.
 	FPS int `json:"fps,omitempty"`
+	// Negative is kept out of every clip, ahead of the request's own {negative}.
+	Negative string `json:"negative,omitempty"`
 	// Ready is "" when it can run, or what's missing.
 	Ready string `json:"-"`
 }
@@ -85,17 +88,23 @@ func WanModel(dataDir string) string {
 	return filepath.Join(dataDir, "models", "wan2.2-ti2v-5b-mlx-q8")
 }
 
+// WanNegative is Wan 2.2's own negative prompt (sample_neg_prompt in its config). It keeps out
+// 静态, 静止 and 静止不动的画面 (a still, motionless picture): mlx-video drops it when given any
+// --negative-prompt, and clips then barely move, so the office always sends it first.
+const WanNegative = "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走"
+
 // WanCommand is mlx-video's Wan generator, as uv installs it.
 const WanCommand = "mlx_video.wan_2.generate"
 
 // builtin is the generators that come with the office.
 func builtin(e Env) []Generator {
 	wan := Generator{
-		ID: "wan22-5b", Title: "Wan 2.2 5B on this Mac", Local: true, FPS: 24,
-		Why: "Text or a picture to 720p video, no sound, free. A 3-second clip takes several minutes on an M4 Pro.",
+		ID: "wan22-5b", Title: "Wan 2.2 5B on this Mac", Local: true, FPS: 24, Negative: WanNegative,
+		Why: "Text or a picture to 720p video, no sound, free. Slow on a laptop: draft at about 480p first.",
 		Command: []string{e.look(WanCommand), "--model-dir", WanModel(e.DataDir), "--prompt", "{prompt}", "--negative-prompt", "{negative}",
 			"--image", "{image}", "--width", "{width}", "--height", "{height}", "--num-frames", "{frames}", "--steps", "{steps}",
-			"--seed", "{seed}", "--output-path", "{out}"},
+			// Smaller VAE tiles: auto's peaked at 35.7 GB on a 24 GB Mac, aggressive at 19.7 GB.
+			"--seed", "{seed}", "--tiling", "aggressive", "--output-path", "{out}"},
 	}
 	switch {
 	case wan.Command[0] == "":
@@ -210,7 +219,21 @@ func Use(e Env, id string) error {
 }
 
 // steps are the denoising steps for a quality: fewer is faster and rougher.
-var steps = map[string]int{"draft": 10, "normal": 20, "best": 40}
+var steps = map[string]int{"draft": 12, "normal": 20, "best": 40}
+
+// draftArea is about the pixels a draft has (480x832): attention grows with the square of the
+// pixels, so a 720p draft took about five times as long a step on an M4 Pro.
+const draftArea = 480 * 832
+
+// draftSize is a size of about draftArea with the same shape, each side a multiple of 32.
+func draftSize(w, h int) (int, int) {
+	if w*h <= draftArea {
+		return w, h
+	}
+	s := math.Sqrt(float64(draftArea) / float64(w*h))
+	side := func(n int) int { return max(256, int(math.Round(float64(n)*s/32))*32) }
+	return side(w), side(h)
+}
 
 // Args is the command for a request, its placeholders filled.
 func (g Generator) Args(r Request) ([]string, error) {
@@ -228,13 +251,23 @@ func (g Generator) Args(r Request) ([]string, error) {
 	if !ok {
 		return nil, fmt.Errorf("quality is draft, normal or best, not %s", q)
 	}
+	w, h := r.Width, r.Height
+	if q == "draft" {
+		w, h = draftSize(w, h)
+	}
+	neg := r.Negative
+	if g.Negative != "" && neg != "" {
+		neg = g.Negative + ", " + neg
+	} else if neg == "" {
+		neg = g.Negative
+	}
 	seed := ""
 	if r.Seed >= 0 {
 		seed = strconv.Itoa(r.Seed)
 	}
 	vals := map[string]string{
-		"prompt": r.Prompt, "negative": r.Negative, "image": r.Image, "out": r.Out, "width": strconv.Itoa(r.Width),
-		"height": strconv.Itoa(r.Height), "seconds": strconv.FormatFloat(r.Seconds, 'f', -1, 64), "frames": strconv.Itoa(frames),
+		"prompt": r.Prompt, "negative": neg, "image": r.Image, "out": r.Out, "width": strconv.Itoa(w),
+		"height": strconv.Itoa(h), "seconds": strconv.FormatFloat(r.Seconds, 'f', -1, 64), "frames": strconv.Itoa(frames),
 		"seed": seed, "steps": strconv.Itoa(n),
 	}
 	var out []string

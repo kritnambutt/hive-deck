@@ -76,7 +76,7 @@ func generate(e Env, argv []string, stdout, stderr io.Writer) int {
 	out := fs.String("out", "", "the .mp4 to write (default: ./clip-<time>.mp4)")
 	seconds := fs.Float64("seconds", 3.4, "how long, at most 5")
 	size := fs.String("size", "1280x704", "WIDTHxHEIGHT, each a multiple of 32 (704x1280 stands up)")
-	quality := fs.String("quality", "normal", "draft (fast, rough), normal or best (slow)")
+	quality := fs.String("quality", "normal", "draft (about 480p and 12 steps: fast, rough), normal or best (slow)")
 	seed := fs.Int("seed", -1, "the same seed and words give the same clip")
 	with := fs.String("with", "", "a generator other than the one in use")
 	if err := fs.Parse(argv); err != nil {

@@ -14,9 +14,24 @@ Wan 2.2 TI2V-5B's weights converted to MLX at 8 bits (19.6 GB, Apache-2.0, kept 
 agents to plan shots, write prompts and join clips. The first clip also fetches Wan's tokenizer
 (a few MB) from Hugging Face.
 
-It makes 720p clips of up to 5 seconds, without sound, free and offline. A clip takes minutes:
-agents draft with `--quality draft` first and make the keeper with `normal` or `best`. Removing the
-preset's items takes the weights and mlx-video away again.
+It makes 720p clips of up to 5 seconds, without sound, free and offline. It is slow on a laptop: on
+an M4 Pro with 24 GB, a 4-second 720p clip at 10 steps took 51 minutes (36 denoising, 15 decoding),
+because Wan needs more memory than that and the Mac swaps. So agents draft first with
+`--quality draft`, which makes the clip at about 480p (`864x480`, or `480x864` standing up) with 12
+steps, and make the keeper at the size they asked with `normal` (20 steps) or `best` (40). A
+4-second draft took 26 minutes on that Mac (16 denoising, 10 decoding) and moves. The office decodes
+in small tiles (`--tiling aggressive`), which took the most memory a clip uses from 35.7 GB to
+19.7 GB and decoding about a quarter faster. Quit other big apps while a clip is being made. Removing the preset's items takes the weights and
+mlx-video away again.
+
+Wan 2.2's own negative prompt (a Chinese one that keeps out still, motionless pictures, among other
+things) always goes first; a `--negative` is added after it rather than replacing it. Before, a
+`--negative` replaced it and clips came out standing almost still.
+
+Wan does what the words say, so a clip only moves if the prompt says what moves: write the action
+as verbs ("the ninja slowly draws his katana, clothes whip in the wind, rain splashes in puddles,
+the camera slowly pushes in"), keep the people big enough in the frame to see them move, and leave
+out words like "static shot", "stand still" or "frozen" unless that's the point.
 
 ## The command
 
