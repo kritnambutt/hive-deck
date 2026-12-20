@@ -20,22 +20,33 @@ func TestWanGetsItsFlagsAndLeavesOutWhatsEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Join(args, " ")
-	for _, want := range []string{"/bin/" + WanCommand, "--prompt a cat on a roof", "--num-frames 81", "--steps 10", "--width 1280", "--height 704", "--output-path /tmp/c.mp4"} {
+	for _, want := range []string{"/bin/" + WanCommand, "--prompt a cat on a roof", "--num-frames 81", "--steps 12", "--width 864", "--height 480", "--output-path /tmp/c.mp4",
+		// Wan's own negative goes even when no --negative is given: it's what keeps clips moving.
+		"--negative-prompt " + WanNegative} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q isn't in %s", want, got)
 		}
 	}
-	for _, gone := range []string{"--image", "--seed", "--negative-prompt"} {
+	for _, gone := range []string{"--image", "--seed"} {
 		if strings.Contains(got, gone) {
 			t.Errorf("%s is there with nothing after it: %s", gone, got)
 		}
 	}
-	args, _ = g.Args(Request{Prompt: "p", Image: "/a.png", Out: "o.mp4", Width: 704, Height: 1280, Seconds: 1, Seed: 7})
-	if got := strings.Join(args, " "); !strings.Contains(got, "--image /a.png") || !strings.Contains(got, "--seed 7") || !strings.Contains(got, "--num-frames 25") || !strings.Contains(got, "--steps 20") {
+	args, _ = g.Args(Request{Prompt: "p", Negative: "text, watermark", Image: "/a.png", Out: "o.mp4", Width: 704, Height: 1280, Seconds: 1, Seed: 7})
+	if got := strings.Join(args, " "); !strings.Contains(got, "--image /a.png") || !strings.Contains(got, "--seed 7") || !strings.Contains(got, "--num-frames 25") ||
+		!strings.Contains(got, "--steps 20") || !strings.Contains(got, "--width 704 --height 1280") || !strings.Contains(got, "--negative-prompt "+WanNegative+", text, watermark") {
 		t.Errorf("args %s", got)
 	}
 	if _, err := g.Args(Request{Quality: "ultra", Seconds: 1}); err == nil {
 		t.Error("took a quality there isn't")
+	}
+}
+
+func TestDraftsAreAbout480p(t *testing.T) {
+	for _, c := range [][4]int{{1280, 704, 864, 480}, {704, 1280, 480, 864}, {960, 960, 640, 640}, {832, 480, 832, 480}, {256, 256, 256, 256}} {
+		if w, h := draftSize(c[0], c[1]); w != c[2] || h != c[3] {
+			t.Errorf("%dx%d drafts at %dx%d", c[0], c[1], w, h)
+		}
 	}
 }
 
